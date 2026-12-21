@@ -1,31 +1,34 @@
 extends Node3D
 ## PICO Saber: cubes fly in on the beat, slice them with the matching saber.
-## Red cube = left saber, blue cube = right saber. Swing through it; direction doesn't matter.
+## Red cube = left saber, blue cube = right saber. Swing through it; following the arrow scores more,
+## any other direction still counts. Stage, sabers, HUD, slice effects and sounds live in their own scripts.
 ## A/X button restarts. Without a headset it runs in autoplay so the desktop shows a demo.
 ## The scene is built in code (same approach as VRMIDIPiano/godot-app) to keep diffs readable.
 
 const SPAWN_DIST := 20.0       # metres the cubes travel
 const SPEED := 8.0             # m/s, so a cube is visible 2.5 s before its beat
 const HIT_Z := -0.7            # where a cube sits exactly on the beat
-const CUBE := 0.38             # cube edge
+const CUBE := NoteCube.SIZE
 const HIT_RADIUS := 0.3        # blade-to-cube-centre distance that counts
 const MIN_SWING := 1.2         # m/s at the blade tip
 const LANES_X := [-0.5, -0.17, 0.17, 0.5]
 const LANES_Y := [0.85, 1.2, 1.55]
 const INTRO_BEATS := 4
 const COLORS := [Color(1.0, 0.2, 0.25), Color(0.15, 0.55, 1.0)]  # left, right
+const PERFECT_DZ := 0.6        # metres from the beat line that still count as on time
+const POINTS := {"PERFECT": 115, "GREAT": 100, "GOOD": 50}
 
 var xr_interface: OpenXRInterface
 var xr_active := false
 var autoplay := false
 
 var music: BeatSynth
-var sabers: Array[Node3D] = []           # 0 left, 1 right
+var sabers: Array[Node3D] = []           # holders, 0 left, 1 right
+var blades: Array[Saber] = []
 var controllers: Array[XRController3D] = []
 var _prev_tip: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
 
-var cubes: Array[Dictionary] = []        # {node, hand, arrive}
-var debris: Array[Dictionary] = []       # {node, vel, spin, age}
+var cubes: Array[Dictionary] = []        # {node, hand, arrive, cut}
 var next_beat := INTRO_BEATS
 var rng := RandomNumberGenerator.new()
 
@@ -33,27 +36,30 @@ var score := 0
 var combo := 0
 var hits := 0
 var misses := 0
-var hud: Label3D
-var _cube_mesh := BoxMesh.new()
-var _cube_mats: Array[StandardMaterial3D] = []
+var stage: Stage
+var hud: Hud
+var fx: SliceFx
+var sfx: SliceSound
 
 
 func _ready() -> void:
 	rng.seed = 1984
 	_init_xr()
 	autoplay = not xr_active
-	_build_world()
+	stage = Stage.new()
+	stage.speed = SPEED
+	stage.hit_z = HIT_Z
+	stage.colors = COLORS
+	add_child(stage)
 	_build_rig()
-	_build_hud()
+	hud = Hud.new()
+	add_child(hud)
+	fx = SliceFx.new()
+	add_child(fx)
+	sfx = SliceSound.new()
+	add_child(sfx)
 	music = BeatSynth.new()
 	add_child(music)
-	_cube_mesh.size = Vector3.ONE * CUBE
-	for c in COLORS:
-		var m := StandardMaterial3D.new()
-		m.albedo_color = c
-		m.emission_enabled = true
-		m.emission = c * 0.6
-		_cube_mats.append(m)
 	print("PICO Saber ready xr=%s autoplay=%s bpm=%s" % [xr_active, autoplay, music.bpm])
 
 
@@ -64,7 +70,7 @@ func _process(delta: float) -> void:
 		_autoplay(now)
 	_move_cubes(now)
 	_check_hits(delta)
-	_update_debris(delta)
+	stage.beat(now, music.beat_len(), delta)
 	_refresh_hud()
 
 
@@ -91,48 +97,6 @@ func _on_session_begun() -> void:
 
 
 # Scene -----------------------------------------------------------------
-func _build_world() -> void:
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.02, 0.02, 0.06)
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.5, 0.5, 0.7)
-	env.ambient_light_energy = 0.6
-	env.fog_enabled = true
-	env.fog_light_color = Color(0.05, 0.03, 0.12)
-	env.fog_density = 0.04
-	var we := WorldEnvironment.new()
-	we.environment = env
-	add_child(we)
-	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-50, 20, 0)
-	add_child(sun)
-	# runway the cubes travel along
-	var floor_mi := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(2.4, SPAWN_DIST + 4.0)
-	floor_mi.mesh = plane
-	floor_mi.position = Vector3(0, 0, -SPAWN_DIST / 2.0)
-	floor_mi.material_override = _unshaded(Color(0.06, 0.05, 0.12))
-	add_child(floor_mi)
-	for x in [-1.2, 1.2]:
-		var rail := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.size = Vector3(0.03, 0.03, SPAWN_DIST + 4.0)
-		rail.mesh = box
-		rail.position = Vector3(x, 0.02, -SPAWN_DIST / 2.0)
-		rail.material_override = _unshaded(COLORS[0] if x < 0 else COLORS[1])
-		add_child(rail)
-	# thin line where the beat lands
-	var line := MeshInstance3D.new()
-	var lb := BoxMesh.new()
-	lb.size = Vector3(2.4, 0.01, 0.02)
-	line.mesh = lb
-	line.position = Vector3(0, 0.01, HIT_Z)
-	line.material_override = _unshaded(Color(1, 1, 1, 0.5))
-	add_child(line)
-
-
 func _build_rig() -> void:
 	var origin := XROrigin3D.new()
 	add_child(origin)
@@ -153,51 +117,10 @@ func _build_rig() -> void:
 			holder = Node3D.new()
 			holder.position = Vector3(-0.3 if i == 0 else 0.3, 1.0, 0.0)
 		origin.add_child(holder)
-		holder.add_child(_make_saber(COLORS[i]))
+		var blade := Saber.new(COLORS[i])
+		holder.add_child(blade)
+		blades.append(blade)
 		sabers.append(holder)
-
-
-func _make_saber(c: Color) -> Node3D:
-	var s := Node3D.new()
-	var handle := MeshInstance3D.new()
-	var hm := CylinderMesh.new()
-	hm.top_radius = 0.018
-	hm.bottom_radius = 0.018
-	hm.height = 0.16
-	handle.mesh = hm
-	handle.rotation_degrees.x = -90
-	handle.position.z = 0.04
-	handle.material_override = _unshaded(Color(0.25, 0.25, 0.3))
-	s.add_child(handle)
-	var blade := MeshInstance3D.new()
-	var bm := CylinderMesh.new()
-	bm.top_radius = 0.012
-	bm.bottom_radius = 0.016
-	bm.height = 1.0
-	blade.mesh = bm
-	blade.rotation_degrees.x = -90             # cylinder Y axis -> controller -Z (pointing forward)
-	blade.position.z = -0.55
-	blade.material_override = _unshaded(c.lightened(0.3))
-	s.add_child(blade)
-	return s
-
-
-func _build_hud() -> void:
-	hud = Label3D.new()
-	hud.position = Vector3(0, 2.4, -3.0)
-	hud.font_size = 64
-	hud.pixel_size = 0.004
-	hud.outline_size = 8
-	add_child(hud)
-
-
-func _unshaded(c: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_color = c
-	if c.a < 1.0:
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	return m
 
 
 # Map: one decision per beat, made SPAWN_DIST/SPEED seconds ahead --------
@@ -208,28 +131,29 @@ func _spawn_until(horizon: float) -> void:
 		if roll < 0.15:
 			pass                                   # rest
 		elif roll < 0.3:
-			_spawn(0, arrive, rng.randi_range(0, 1))
-			_spawn(1, arrive, rng.randi_range(2, 3))
+			var cut := _pick_cut()                     # a pair swings the same way
+			_spawn(0, arrive, rng.randi_range(0, 1), cut)
+			_spawn(1, arrive, rng.randi_range(2, 3), cut)
 		else:
 			var hand := rng.randi_range(0, 1)
-			_spawn(hand, arrive, rng.randi_range(0, 2) + hand)  # mostly own side, sometimes centre
+			_spawn(hand, arrive, rng.randi_range(0, 2) + hand, _pick_cut())  # mostly own side, sometimes centre
 		next_beat += 1
 
 
-func _spawn(hand: int, arrive: float, lane: int) -> void:
-	var mi := MeshInstance3D.new()
-	mi.mesh = _cube_mesh
-	mi.material_override = _cube_mats[hand]
-	var dot := MeshInstance3D.new()                # white face so the cube reads at a distance
-	var dm := BoxMesh.new()
-	dm.size = Vector3(0.12, 0.12, 0.01)
-	dot.mesh = dm
-	dot.position.z = CUBE / 2.0 + 0.006
-	dot.material_override = _unshaded(Color(1, 1, 1))
-	mi.add_child(dot)
+func _pick_cut() -> Vector2:
+	var roll := rng.randf()
+	if roll < 0.5:
+		return NoteCube.CUTS.down
+	if roll < 0.7:
+		return NoteCube.CUTS.up
+	return NoteCube.CUTS.left if roll < 0.85 else NoteCube.CUTS.right
+
+
+func _spawn(hand: int, arrive: float, lane: int, cut: Vector2) -> void:
+	var mi := NoteCube.make(hand, COLORS, cut)
 	mi.position = Vector3(LANES_X[lane], LANES_Y[rng.randi_range(0, LANES_Y.size() - 1)], -SPAWN_DIST)
 	add_child(mi)
-	cubes.append({"node": mi, "hand": hand, "arrive": arrive})
+	cubes.append({"node": mi, "hand": hand, "arrive": arrive, "cut": cut})
 
 
 func _move_cubes(now: float) -> void:
@@ -240,18 +164,13 @@ func _move_cubes(now: float) -> void:
 		if now > c.arrive + 0.35:                  # flew past the player
 			n.queue_free()
 			cubes.remove_at(i)
-			_miss()
+			_miss(Vector3(n.position.x, n.position.y, HIT_Z - 0.4), "MISS")
 
 
 # Hits -------------------------------------------------------------------
-func _blade(i: int) -> Array[Vector3]:
-	var t := sabers[i].global_transform
-	return [t * Vector3(0, 0, -0.05), t * Vector3(0, 0, -1.05)]
-
-
 func _check_hits(delta: float) -> void:
 	for i in 2:
-		var seg := _blade(i)
+		var seg := blades[i].segment()
 		var swing := seg[1] - _prev_tip[i]
 		var tip_speed := swing.length() / maxf(delta, 1e-4)
 		var mid_tip := (seg[1] + _prev_tip[i]) * 0.5   # catches fast swings that jump over a cube
@@ -267,10 +186,11 @@ func _check_hits(delta: float) -> void:
 			if d < HIT_RADIUS:
 				cubes.remove_at(k)
 				if c.hand == i:
-					_hit(c, swing, i)
+					_hit(c, swing, seg[1] - seg[0], i)
 				else:
+					fx.sparks(p, swing.normalized(), Color.WHITE)
 					(c.node as Node3D).queue_free()
-					_miss()
+					_miss(p, "WRONG SABER")
 
 
 func _dist_to_segment(p: Vector3, a: Vector3, b: Vector3) -> float:
@@ -279,48 +199,44 @@ func _dist_to_segment(p: Vector3, a: Vector3, b: Vector3) -> float:
 	return p.distance_to(a + ab * t)
 
 
-func _hit(c: Dictionary, swing: Vector3, hand: int) -> void:
+func _hit(c: Dictionary, swing: Vector3, blade: Vector3, hand: int) -> void:
+	var n: MeshInstance3D = c.node
+	var cut: Vector2 = c.cut
+	var with_arrow := Vector2(swing.x, swing.y).normalized().dot(cut) > 0.4
+	var on_time := absf(n.position.z - HIT_Z) < PERFECT_DZ
+	var grade := "GOOD"
+	if with_arrow:
+		grade = "PERFECT" if on_time else "GREAT"
 	combo += 1
 	hits += 1
-	score += 100 * mini(1 + combo / 8, 4)
-	var n: Node3D = c.node
-	var side := swing.cross(Vector3.FORWARD).normalized()
-	if side == Vector3.ZERO:
-		side = Vector3.RIGHT
-	for s in [-1.0, 1.0]:                          # two halves fly apart
-		var half := MeshInstance3D.new()
-		var hm := BoxMesh.new()
-		hm.size = Vector3(CUBE, CUBE * 0.5, CUBE)
-		half.mesh = hm
-		half.material_override = _cube_mats[c.hand]
-		half.position = n.position + side * s * 0.1
-		add_child(half)
-		debris.append({"node": half, "vel": side * s * 2.0 + Vector3(0, 1.0, 2.5), "spin": s * 6.0, "age": 0.0})
-	n.queue_free()
+	score += POINTS[grade] * _multiplier()
+	var color: Color = COLORS[hand]
+	hud.popup(grade, {"PERFECT": Color(1, 0.9, 0.4), "GREAT": color.lightened(0.5), "GOOD": Color(0.8, 0.8, 0.8)}[grade], n.position + Vector3(0, 0.3, 0))
+	var normal := blade.cross(swing).normalized()   # the plane the blade swept through
+	if normal == Vector3.ZERO:
+		normal = Vector3.RIGHT
+	fx.slice(n, normal, swing, color)
+	sfx.hit(grade == "PERFECT")
 	if hand < controllers.size():
-		controllers[hand].trigger_haptic_pulse("haptic", 0.0, 0.7, 0.06, 0.0)
+		controllers[hand].trigger_haptic_pulse("haptic", 0.0, 1.0 if grade == "PERFECT" else 0.6, 0.07, 0.0)
 
 
-func _miss() -> void:
+func _miss(at: Vector3, text: String) -> void:
+	if combo >= 4:
+		stage.flash(Color(1, 0.1, 0.1))
+		hud.combo_break()
 	combo = 0
 	misses += 1
+	hud.popup(text, Color(1, 0.3, 0.3), at)
+	sfx.miss()
 
 
-func _update_debris(delta: float) -> void:
-	for i in range(debris.size() - 1, -1, -1):
-		var d: Dictionary = debris[i]
-		var n: Node3D = d.node
-		d.age += delta
-		d.vel += Vector3.DOWN * 9.8 * delta
-		n.position += d.vel * delta
-		n.rotate_z(d.spin * delta)
-		if d.age > 1.0:
-			n.queue_free()
-			debris.remove_at(i)
-
+func _multiplier() -> int:
+	return mini(1 + combo / 8, 4)
 
 func _refresh_hud() -> void:
-	hud.text = "%d\ncombo %d  ×%d\n%d / %d" % [score, combo, mini(1 + combo / 8, 4), hits, hits + misses]
+	var mult := _multiplier()
+	hud.set_state(score, combo, mult, 1.0 if mult == 4 else (combo % 8) / 8.0, hits, hits + misses)
 
 
 func _on_button(name: String) -> void:
@@ -332,6 +248,8 @@ func restart() -> void:
 	for c in cubes:
 		(c.node as Node3D).queue_free()
 	cubes.clear()
+	fx.clear()
+	hud.show_title("GO!")
 	score = 0
 	combo = 0
 	hits = 0
@@ -339,7 +257,7 @@ func restart() -> void:
 	next_beat = int(music.song_time() / music.beat_len()) + INTRO_BEATS
 
 
-# Desktop demo: each saber swings down through its next cube on the beat --
+# Desktop demo: each saber swings through its next cube along the arrow, on the beat --
 func _autoplay(now: float) -> void:
 	for i in 2:
 		var target: Dictionary = {}
@@ -349,7 +267,6 @@ func _autoplay(now: float) -> void:
 		if target.is_empty():
 			continue
 		var p: Vector3 = (target.node as Node3D).position
-		var y := LANES_Y[1]
-		if target.arrive - now < 0.25:
-			y = (target.node as Node3D).position.y + clampf((target.arrive - now) * 6.0, -0.6, 0.6)
-		sabers[i].position = Vector3(p.x, y, HIT_Z + 0.55)
+		var cut: Vector2 = target.cut
+		var k := clampf((target.arrive - now) * 6.0, -0.6, 0.6)   # wind up against the arrow, then sweep along it
+		sabers[i].position = Vector3(p.x - cut.x * k, p.y - cut.y * k, HIT_Z + 0.55)
