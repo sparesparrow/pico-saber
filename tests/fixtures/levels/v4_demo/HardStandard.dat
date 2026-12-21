@@ -1,0 +1,17 @@
+{"version": "4.0.0",
+ "colorNotes": [
+  {"b": 2, "r": 0, "i": 0},
+  {"b": 4, "r": 0, "i": 0},
+  {"b": 6, "r": 0, "i": 1},
+  {"b": 10, "r": 0, "i": 1},
+  {"b": 11, "r": 0, "i": 7}
+ ],
+ "colorNotesData": [
+  {"x": 1, "y": 0, "c": 0, "d": 1, "a": 0},
+  {"x": 3, "y": 2, "c": 1, "d": 8, "a": 0}
+ ],
+ "bombNotes": [{"b": 3, "r": 0, "i": 0}],
+ "bombNotesData": [{"x": 0, "y": 2}],
+ "obstacles": [{"b": 3, "r": 0, "i": 0}],
+ "obstaclesData": [{"d": 2, "x": 3, "y": 0, "w": 1, "h": 5}],
+ "arcs": [], "arcsData": [], "chains": [], "chainsData": [], "spawnRotations": [], "spawnRotationsData": []}

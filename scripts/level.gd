@@ -46,3 +46,17 @@ func finish() -> void:
 		length = notes[-1].time
 	for w in walls:
 		length = maxf(length, w.time + w.duration)
+
+
+# Timing from a custom level's files (filled by LevelLoader; the built-in level leaves the defaults).
+## v2 `_songTimeOffset`: how far the audio is ahead of the chart. Audio position = chart seconds + song_offset.
+## Event times above stay in chart seconds; the player applies the offset.
+var song_offset := 0.0
+## Tempo the event times were computed with: {beat, time, bpm}, sorted by beat. Empty = constant `bpm`.
+var bpm_changes: Array[Dictionary] = []
+## NJS in m/s: from the map, or the usual default for its difficulty when the map leaves it at 0. 0 = not a custom level.
+var note_jump_speed := 0.0
+## Start beat offset that lengthens (+) or shortens (-) a note's flight.
+var note_jump_offset := 0.0
+## Seconds a note is in flight before its beat (half the jump), from NJS, offset and `bpm`. 0 = not set.
+var reaction_time := 0.0
