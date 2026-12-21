@@ -1,0 +1,17 @@
+{
+  "version": "4.0.1",
+  "song": {"title": "Fixture Four", "subTitle": "", "author": "Test"},
+  "audio": {"songFilename": "song.egg", "songDuration": 10, "audioDataFilename": "AudioData.dat", "bpm": 100, "lufs": 0, "previewStartTime": 0, "previewDuration": 5},
+  "songPreviewFilename": "song.egg",
+  "coverImageFilename": "",
+  "environmentNames": [],
+  "colorSchemes": [],
+  "difficultyBeatmaps": [
+    {"characteristic": "Standard", "difficulty": "Hard", "beatmapAuthors": {"mappers": [], "lighters": []},
+     "environmentNameIdx": 0, "beatmapColorSchemeIdx": 0, "noteJumpMovementSpeed": 18, "noteJumpStartBeatOffset": 0,
+     "lightshowDataFilename": "Lightshow.dat", "beatmapDataFilename": "HardStandard.dat"},
+    {"characteristic": "Lawless", "difficulty": "Expert", "beatmapAuthors": {"mappers": [], "lighters": []},
+     "environmentNameIdx": 0, "beatmapColorSchemeIdx": 0, "noteJumpMovementSpeed": 18, "noteJumpStartBeatOffset": 0,
+     "lightshowDataFilename": "Lightshow.dat", "beatmapDataFilename": "HardStandard.dat"}
+  ]
+}

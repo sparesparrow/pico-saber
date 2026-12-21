@@ -4,9 +4,10 @@
   "_songAuthorName": "Test",
   "_beatsPerMinute": 120,
   "_songFilename": "song.egg",
+  "_songTimeOffset": 0.25,
   "_difficultyBeatmapSets": [
     {"_beatmapCharacteristicName": "Standard", "_difficultyBeatmaps": [
-      {"_difficulty": "Expert", "_beatmapFilename": "Expert.dat"},
+      {"_difficulty": "Expert", "_beatmapFilename": "Expert.dat", "_noteJumpMovementSpeed": 16, "_noteJumpStartBeatOffset": -0.5},
       {"_difficulty": "Easy", "_beatmapFilename": "Easy.dat"}
     ]},
     {"_beatmapCharacteristicName": "OneSaber", "_difficultyBeatmaps": [

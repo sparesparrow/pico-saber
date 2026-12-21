@@ -1,0 +1,6 @@
+{"version": "4.0.0", "songChecksum": "", "songSampleCount": 441000, "songFrequency": 44100,
+ "bpmData": [
+  {"si": 88200, "ei": 132300, "sb": 4, "eb": 8},
+  {"si": 0, "ei": 88200, "sb": 0, "eb": 4}
+ ],
+ "lufsData": []}
