@@ -1,7 +1,8 @@
 class_name NoteSpawner
 extends Node3D
-## Everything that flies at the player: notes, bombs and walls from the level, spawned SPAWN_DIST
-## ahead so each arrives at HIT_Z exactly on its beat. judge() tests the blades against the cubes and
+## Everything that flies at the player: notes, bombs and walls from the level, spawned lead_time()
+## ahead so each arrives at HIT_Z exactly on its beat, moving at the level's note speed.
+## Times here are chart seconds (GameFlow takes the level's song offset off the song clock). judge() tests the blades against the cubes and
 ## hands every touched cube over in a signal; the receiver disposes of the node (slice, sparks, free).
 ## Lanes: 4 columns × 3 rows, walls measured in lanes and WALL_UNIT heights.
 
@@ -11,8 +12,8 @@ signal note_bad_cut(node: MeshInstance3D, hand: int)      # right saber, swing t
 signal bomb_cut(node: MeshInstance3D, hand: int)
 signal note_missed(at: Vector3)                           # flew past; its node is already freed
 
-const SPAWN_DIST := 20.0       # metres the cubes travel
-const SPEED := 8.0             # m/s, so a cube is visible 2.5 s before its beat
+const SPAWN_DIST := 20.0       # metres the cubes travel at most
+const SPEED := 8.0             # m/s for the built-in level, so a cube is visible 2.5 s before its beat
 const HIT_Z := -0.7            # where a cube sits exactly on the beat
 const HIT_RADIUS := 0.3        # blade-to-cube-centre distance that counts
 const CUT_LENIENCY := 0.42     # cos of the widest angle (65°) between swing and arrow that still counts
@@ -24,10 +25,12 @@ const WALL_UNIT := 0.5         # metres per wall height unit (full height = 5)
 const HEAD_R := SaberRig.HEAD_R
 
 var level: Level
+var speed := SPEED                       # m/s for this level: its note jump speed, or SPEED
 var cubes: Array[Dictionary] = []        # {node, kind, hand, arrive, cut}
 var walls: Array[Dictionary] = []        # {node, time, duration, x0, x1, y0, y1}
 var next_note := 0
 var next_wall := 0
+var _lead := SPAWN_DIST / SPEED
 
 
 ## Clears the lane and starts `lv` from its first event.
@@ -41,11 +44,21 @@ func reset(lv: Level) -> void:
 	walls.clear()
 	next_note = 0
 	next_wall = 0
+	speed = lv.note_jump_speed if lv.note_jump_speed > 0.0 else SPEED
+	_lead = SPAWN_DIST / speed
+	if lv.reaction_time > 0.0:
+		_lead = minf(lv.reaction_time, _lead)
 
 
-## Seconds between a spawn and its beat.
+## Seconds between a spawn and its beat: the level's reaction time (half jump) when it has one,
+## never more than SPAWN_DIST at `speed`.
 func lead_time() -> float:
-	return SPAWN_DIST / SPEED
+	return _lead
+
+
+## Where a cube is at `now` that arrives on HIT_Z at `arrive`.
+func lane_z(arrive: float, now: float) -> float:
+	return HIT_Z - speed * (arrive - now)
 
 
 func is_empty() -> bool:
@@ -76,14 +89,14 @@ func spawn_until(horizon: float) -> void:
 
 func _spawn(e: Dictionary) -> void:
 	var mi := NoteCube.make(e.hand, SaberRig.COLORS, e.cut)
-	mi.position = Vector3(LANES_X[e.x], LANES_Y[e.y], -SPAWN_DIST)
+	mi.position = Vector3(LANES_X[e.x], LANES_Y[e.y], lane_z(e.time, e.time - _lead))
 	add_child(mi)
 	cubes.append({"node": mi, "kind": "note", "hand": e.hand, "arrive": e.time, "cut": e.cut})
 
 
 func _spawn_bomb(e: Dictionary) -> void:
 	var mi := NoteBomb.make()
-	mi.position = Vector3(LANES_X[e.x], LANES_Y[e.y], -SPAWN_DIST)
+	mi.position = Vector3(LANES_X[e.x], LANES_Y[e.y], lane_z(e.time, e.time - _lead))
 	add_child(mi)
 	cubes.append({"node": mi, "kind": "bomb", "hand": -1, "arrive": e.time, "cut": Vector2.ZERO})
 
@@ -93,9 +106,9 @@ func _spawn_wall(e: Dictionary) -> void:
 	var x1: float = x0 + e.width * LANE_W
 	var y0: float = WALL_LAYERS[clampi(e.y, 0, 2)] + maxf(e.y - 2, 0) * 0.35
 	var y1: float = minf(y0 + e.height * WALL_UNIT, 3.0)
-	var depth: float = maxf(e.duration * SPEED, 0.05)
+	var depth: float = maxf(e.duration * speed, 0.05)
 	var mi := ObstacleWall.make(Vector3(x1 - x0, y1 - y0, depth))
-	mi.position = Vector3((x0 + x1) / 2.0, (y0 + y1) / 2.0, -SPAWN_DIST - depth / 2.0)
+	mi.position = Vector3((x0 + x1) / 2.0, (y0 + y1) / 2.0, lane_z(e.time, e.time - _lead) - depth / 2.0)
 	add_child(mi)
 	walls.append({"node": mi, "time": e.time, "duration": e.duration, "x0": x0, "x1": x1, "y0": y0, "y1": y1})
 
@@ -105,7 +118,7 @@ func move(now: float, head_z: float) -> void:
 	for i in range(cubes.size() - 1, -1, -1):
 		var c: Dictionary = cubes[i]
 		var n: Node3D = c.node
-		n.position.z = HIT_Z - SPEED * (c.arrive - now)
+		n.position.z = lane_z(c.arrive, now)
 		if now > c.arrive + 0.35:                  # flew past the player
 			n.queue_free()
 			cubes.remove_at(i)
@@ -122,7 +135,7 @@ func move(now: float, head_z: float) -> void:
 
 
 func wall_front(w: Dictionary, now: float) -> float:
-	return HIT_Z - SPEED * (w.time - now)
+	return lane_z(w.time, now)
 
 
 ## Blades against cubes; each touched cube leaves the lane through one of the signals.
