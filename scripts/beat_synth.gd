@@ -12,8 +12,7 @@ var _pb: AudioStreamGeneratorPlayback
 var _written := 0
 var _wall_start := 0
 var _noise := RandomNumberGenerator.new()
-var _clock := 0.0
-var _clock_usec := 0
+var _clock := SongClock.new()
 
 
 func _ready() -> void:
@@ -35,19 +34,9 @@ func beat_len() -> float:
 	return 60.0 / bpm
 
 
-## Seconds since the music started, as heard by the player.
-## The audio position only moves once per mix chunk, so it is followed by a smooth wall clock
-## that is pulled toward it (and snaps if they drift apart, e.g. after a pause).
+## Seconds since the music started, as heard by the player: smooth, never backwards, held while paused (SongClock).
 func song_time() -> float:
-	var now_usec := Time.get_ticks_usec()
-	var raw := _audio_time()
-	if _clock_usec == 0 or stream_paused:
-		_clock = raw
-	else:
-		var predicted := _clock + (now_usec - _clock_usec) / 1e6
-		_clock = predicted + (raw - predicted) * 0.05 if absf(raw - predicted) < 0.15 else raw
-	_clock_usec = now_usec
-	return _clock
+	return _clock.update(_audio_time(), Time.get_ticks_usec(), stream_paused)
 
 
 func _audio_time() -> float:
