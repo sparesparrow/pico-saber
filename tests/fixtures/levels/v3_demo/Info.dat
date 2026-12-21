@@ -1,0 +1,12 @@
+{
+  "_version": "2.1.0",
+  "_songName": "Fixture Three",
+  "_songAuthorName": "Test",
+  "_beatsPerMinute": 150,
+  "_songFilename": "song.ogg",
+  "_difficultyBeatmapSets": [
+    {"_beatmapCharacteristicName": "Standard", "_difficultyBeatmaps": [
+      {"_difficulty": "ExpertPlus", "_beatmapFilename": "ExpertPlusStandard.dat"}
+    ]}
+  ]
+}
