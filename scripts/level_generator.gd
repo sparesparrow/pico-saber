@@ -34,7 +34,10 @@ func extend(det: BeatDetector, heard: float, loudness: float, not_before: float 
 		return 0
 	var period := 60.0 / det.bpm
 	var before := level.notes.size()
-	var beat := det.next_beat_time(maxf(_last_beat + period * 0.5, maxf(level.go_time, not_before)))
+	var after := _last_beat
+	if not level.notes.is_empty():
+		after = maxf(after, level.notes[-1].time)        # a retry keeps the notes made so far
+	var beat := det.next_beat_time(maxf(after + period * 0.5, maxf(level.go_time, not_before)))
 	while beat >= 0.0 and beat <= heard - LIVE_SETTLE:
 		_decide(beat, loudness)
 		_last_beat = beat

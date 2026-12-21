@@ -6,8 +6,9 @@ extends RefCounted
 ##
 ##   song --mix_audio at 1/4 rate--> low < 200 Hz < mid < 2 kHz < high --RMS per 10 ms--> BeatDetector
 ##
-## Call analyse_until(player_time + lookahead) once a frame; each call decodes at most `max_hops`
-## 10 ms slices, so a frame never pays for more than a few of them.
+## Call analyse_until(player_time + lookahead) once a frame. Each call decodes at most `max_hops`
+## 10 ms slices and starts no new slice after `max_usec`, so a frame pays for a few of them at most
+## (one slice is ~0.15 ms on the studio PC); a slow frame just leaves the rest to the next one.
 
 const HOP := 0.01               # s of song per band frame
 ## Decode at a quarter of the mix rate: 4x less GDScript per second of song. Content above
@@ -51,10 +52,14 @@ func is_done() -> bool:
 	return heard >= length
 
 
-## Analyses the song up to `time` (song seconds), at most `max_hops` slices of HOP seconds.
-func analyse_until(time: float, max_hops: int = 4) -> void:
+## Analyses the song up to `time` (song seconds): at least one slice of HOP seconds if behind,
+## at most `max_hops`, and none started after `max_usec` microseconds.
+func analyse_until(time: float, max_hops: int = 4, max_usec: int = 500) -> void:
+	var start := Time.get_ticks_usec()
 	var hops := 0
 	while hops < max_hops and heard < minf(time, length):
+		if hops > 0 and Time.get_ticks_usec() - start > max_usec:
+			break
 		_hop()
 		hops += 1
 

@@ -3,13 +3,21 @@ extends AudioStreamPlayer
 ## Plays a song file with a lead-in for the countdown; same clock API as BeatSynth.
 ## song_time() is negative during the lead-in and then follows what the player hears:
 ## smooth, never backwards, held while paused (SongClock).
+## A song without a map gets one live: generate_into() analyses the song LOOKAHEAD seconds ahead
+## (SongAnalyzer) and places notes on the detected beats (LevelGenerator) while it plays.
 
 const LEAD_IN := 4.0
+const LOOKAHEAD := 3.0          # s the analysis runs ahead of what the player hears
+const ANALYSIS_HOPS := 4        # 10 ms slices per frame: 4x real time while catching up
+const ANALYSIS_USEC := 500      # no new slice after this much of a frame (11 ms at 90 fps)
 
 var bpm := 120.0
 var _start_usec := 0
 var _started := false
 var _clock := SongClock.new()
+var analyzer: SongAnalyzer      # only while generating a live map
+var _generator: LevelGenerator
+var _flight := 0.0
 
 
 static func from_file(path: String, song_bpm: float) -> SongPlayer:
@@ -27,6 +35,8 @@ func _process(_d: float) -> void:
 	if not _started and _wall() >= LEAD_IN:
 		_started = true
 		play()
+	if _generator:
+		advance_live(song_time())
 
 
 func restart() -> void:
@@ -34,6 +44,26 @@ func restart() -> void:
 	_started = false
 	_start_usec = Time.get_ticks_usec()
 	_clock.reset()
+	if _generator:
+		analyzer = SongAnalyzer.new(stream)          # the detector starts over; notes made so far stay
+
+
+## Fills `lv` with notes while the song plays. `flight` = seconds a note is in view before its beat,
+## so no note is placed where it could no longer fly in. The level ends with the song.
+func generate_into(lv: Level, flight: float) -> void:
+	_generator = LevelGenerator.new(lv, hash(lv.song_path))
+	_flight = flight
+	lv.length = get_stream_length()
+	analyzer = SongAnalyzer.new(stream)
+
+
+## One frame of live generation at song time `now`: analyse ahead, place the beats heard so far,
+## and let beat_len() follow the detected tempo.
+func advance_live(now: float) -> void:
+	analyzer.analyse_until(maxf(now, 0.0) + LOOKAHEAD, ANALYSIS_HOPS, ANALYSIS_USEC)
+	_generator.extend(analyzer.detector, analyzer.heard, analyzer.loudness, now + _flight)
+	if analyzer.detector.confidence >= LevelGenerator.LIVE_MIN_CONFIDENCE:
+		bpm = analyzer.detector.bpm
 
 
 func beat_len() -> float:
