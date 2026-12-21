@@ -12,6 +12,7 @@ const HEIGHT := 4.4
 var speed := 8.0                # m/s, the cube speed, so the world moves with the notes
 var hit_z := -0.7
 var colors: Array = [Color.RED, Color.BLUE]
+var accent := Color(0.6, 0.3, 1.0)
 
 var _floor_mat := ShaderMaterial.new()
 var _neon_mat := ShaderMaterial.new()
@@ -59,7 +60,7 @@ func _ready() -> void:
 	_add_mesh(_laser_mesh(), _neon_mat, Vector3.ZERO)
 
 	_sun_mat.shader = preload("res://shaders/additive_glow.gdshader")
-	_sun_mat.set_shader_parameter("glow", Color(0.75, 0.2, 0.9))
+	_sun_mat.set_shader_parameter("glow", accent)
 	_sun_mat.set_shader_parameter("radial", true)
 	_sun_mat.set_shader_parameter("falloff", 1.6)
 	var sun := QuadMesh.new()
@@ -69,7 +70,7 @@ func _ready() -> void:
 
 ## Call every frame with the music clock.
 func beat(song_time: float, beat_len: float, delta: float) -> void:
-	var since_kick := fmod(song_time, beat_len)
+	var since_kick := fposmod(song_time, beat_len)
 	var pulse := exp(-since_kick * 7.0)
 	var scroll := song_time * speed
 	_floor_mat.set_shader_parameter("scroll", scroll)
@@ -78,7 +79,7 @@ func beat(song_time: float, beat_len: float, delta: float) -> void:
 	_flash = maxf(_flash - delta * 2.5, 0.0)
 	_neon_mat.set_shader_parameter("flash", _flash)
 	_sun_mat.set_shader_parameter("intensity", 0.35 + 0.25 * pulse)
-	var shift := fmod(scroll, FRAME_GAP)
+	var shift := fposmod(scroll, FRAME_GAP)
 	for i in _frames.size():
 		_frames[i].position.z = -LENGTH + i * FRAME_GAP + shift
 
@@ -105,7 +106,7 @@ func _frame_mesh() -> ArrayMesh:
 	var w := WIDTH / 2.0
 	var top := HEIGHT
 	var c := 0.8
-	var purple: Color = colors[0].lerp(colors[1], 0.5)
+	var purple := accent
 	_bar(st, Vector3(-w, 0, 0), Vector3(-w, top - c, 0), colors[0])
 	_bar(st, Vector3(w, 0, 0), Vector3(w, top - c, 0), colors[1])
 	_bar(st, Vector3(-w, top - c, 0), Vector3(-w + c, top, 0), colors[0].lerp(purple, 0.5))

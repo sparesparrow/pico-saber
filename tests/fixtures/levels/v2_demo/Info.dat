@@ -1,0 +1,16 @@
+{
+  "_version": "2.0.0",
+  "_songName": "Fixture Two",
+  "_songAuthorName": "Test",
+  "_beatsPerMinute": 120,
+  "_songFilename": "song.egg",
+  "_difficultyBeatmapSets": [
+    {"_beatmapCharacteristicName": "Standard", "_difficultyBeatmaps": [
+      {"_difficulty": "Expert", "_beatmapFilename": "Expert.dat"},
+      {"_difficulty": "Easy", "_beatmapFilename": "Easy.dat"}
+    ]},
+    {"_beatmapCharacteristicName": "OneSaber", "_difficultyBeatmaps": [
+      {"_difficulty": "Hard", "_beatmapFilename": "OneSaber.dat"}
+    ]}
+  ]
+}

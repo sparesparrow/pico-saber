@@ -1,7 +1,8 @@
 class_name Hud
 extends Node3D
 ## In-world HUD at the sides of the runway: combo on the left, score and multiplier on the right,
-## plus judgement pop-ups ("PERFECT", "MISS") where the cube was and a red shake when the combo breaks.
+## energy bar under the runway, judgement pop-ups (cut score, "MISS") where the cube was, a red shake when
+## the combo breaks, the countdown, and a red veil while the head is inside a wall.
 
 const POPUPS := 8
 const POPUP_LIFE := 0.6
@@ -16,6 +17,11 @@ var _mult: Label3D
 var _accuracy: Label3D
 var _bar_fill: MeshInstance3D
 var _title: Label3D
+var _panels: Array[Node3D] = []
+var _energy_fill: MeshInstance3D
+var _energy_mat: StandardMaterial3D
+var _veil: MeshInstance3D
+var _veil_mat: StandardMaterial3D
 var _popups: Array[Label3D] = []
 var _popup_age: Array[float] = []
 var _next_popup := 0
@@ -46,6 +52,13 @@ func _ready() -> void:
 	var bg := _quad(right, Vector2(0.62, 0.05), Color(1, 1, 1, 0.12), Vector3(0, -0.18, 0))
 	bg.sorting_offset = -0.01
 	_bar_fill = _quad(right, Vector2(0.62, 0.05), Color(1.0, 0.85, 0.3, 0.9), Vector3(0, -0.18, 0.002))
+
+	var energy := _panel(Vector3(0, 0.32, -2.3), 0.0)
+	energy.rotation.x = deg_to_rad(-35)                  # tilted up toward the eyes
+	_quad(energy, Vector2(1.2, 0.07), Color(1, 1, 1, 0.12), Vector3.ZERO).sorting_offset = -0.01
+	_energy_fill = _quad(energy, Vector2(1.2, 0.07), Color.WHITE, Vector3(0, 0, 0.002))
+	_energy_mat = _energy_fill.material_override
+	_panels = [left, right, energy]
 
 	_title = _label(self, "PICO SABER", 160, Vector3(0, 2.6, -4.0))
 	_title.modulate = Color(1.0, 0.9, 1.0)
@@ -80,6 +93,42 @@ func set_state(score: int, combo: int, mult: int, fill: float, hits: int, total:
 		_accuracy.text = acc
 
 
+## Energy 0..1: the bar runs red→white→green.
+func set_energy(e: float) -> void:
+	_energy_fill.scale.x = maxf(e, 0.001)
+	_energy_fill.position.x = -0.6 * (1.0 - e)
+	_energy_mat.albedo_color = Color(1, 0.25, 0.25, 0.9).lerp(Color(0.9, 0.9, 1, 0.9), clampf(e * 2.0, 0, 1)).lerp(Color(0.4, 1, 0.6, 0.9), clampf(e * 2.0 - 1.0, 0, 1))
+
+
+func show_panels(on: bool) -> void:
+	for p in _panels:
+		p.visible = on
+
+
+## Red veil in front of the eyes while the head is inside a wall.
+func attach_veil(camera: Camera3D) -> void:
+	var q := QuadMesh.new()
+	q.size = Vector2(0.6, 0.4)
+	_veil_mat = StandardMaterial3D.new()
+	_veil_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_veil_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_veil_mat.no_depth_test = true
+	_veil_mat.render_priority = 20
+	_veil_mat.albedo_color = Color(1, 0.1, 0.15, 0.0)
+	_veil = MeshInstance3D.new()
+	_veil.mesh = q
+	_veil.material_override = _veil_mat
+	_veil.position = Vector3(0, 0, -0.1)
+	_veil.visible = false
+	camera.add_child(_veil)
+
+
+func set_veil(amount: float) -> void:
+	if _veil:
+		_veil.visible = amount > 0.01
+		_veil_mat.albedo_color.a = 0.35 * amount
+
+
 func popup(text: String, color: Color, at: Vector3) -> void:
 	var p := _popups[_next_popup]
 	_popup_age[_next_popup] = 0.0
@@ -94,9 +143,9 @@ func combo_break() -> void:
 	_break_t = 0.4
 
 
-func show_title(text: String) -> void:
+func show_title(text: String, seconds: float = 2.0) -> void:
 	_title.text = text
-	_title_t = 2.0
+	_title_t = seconds
 
 
 func _process(delta: float) -> void:
