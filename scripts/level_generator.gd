@@ -14,6 +14,8 @@ const LIVE_MIN_CONFIDENCE := 0.15   # below this the detector is guessing: no no
 const LIVE_SETTLE := 0.15       # s the analysis must be past a beat before it is placed
 const LIVE_SIDEWAYS := 0.15     # share of left/right cuts among the down/up flow
 
+const LIVE_META := &"live_map"  # Level metadata: notes are generated while the song plays
+
 var level: Level
 var _rng := RandomNumberGenerator.new()
 var _last_beat := -INF          # song time of the last beat decided
@@ -23,6 +25,23 @@ var _flow: Array[bool] = [true, true]   # per hand: next swing goes down
 func _init(lv: Level = null, seed_value: int = 1984) -> void:
 	level = lv
 	_rng.seed = seed_value
+
+
+## An empty level for a song without a map; SongPlayer.generate_into() fills it while it plays.
+## Its chart time is the song time (no song offset), the countdown ends as the song starts.
+static func live(song_path: String) -> Level:
+	var lv := Level.new()
+	lv.title = song_path.get_file().get_basename()
+	lv.artist = "live map"
+	lv.difficulty = "Live map"
+	lv.song_path = song_path
+	lv.go_time = 0.0
+	lv.set_meta(LIVE_META, true)
+	return lv
+
+
+static func is_live(lv: Level) -> bool:
+	return lv.has_meta(LIVE_META)
 
 
 ## Decides every beat the detector has placed up to `heard` (song seconds analysed so far, ahead of

@@ -32,10 +32,11 @@ var _menu_page := 0
 var _menu_song: Dictionary = {}
 
 
-## Finds the custom levels and opens the song list, or starts the built-in level.
+## Finds the custom levels and bare songs and opens the song list, or starts the built-in level.
 func begin() -> void:
 	for root in LevelLoader.roots():
 		_songs.append_array(LevelLoader.list_songs(root))
+		_songs.append_array(bare_songs(root))
 	if autoplay or _songs.is_empty():
 		start_level(LevelGenerator.procedural(BUILT_IN_BPM))
 	else:
@@ -46,13 +47,38 @@ func song_count() -> int:
 	return _songs.size()
 
 
+## Songs without a map in a level root: `<root>/<name>.ogg`, or a folder with an .ogg and no Info.dat.
+## Each plays with a map generated while it plays (difficulty "Live map").
+static func bare_songs(root: String) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not DirAccess.dir_exists_absolute(root):
+		return out
+	var files: Array[String] = []
+	for f in DirAccess.get_files_at(root):
+		files.append(root.path_join(f))
+	for folder in DirAccess.get_directories_at(root):
+		var dir := root.path_join(folder)
+		if LevelLoader.read_info(dir).is_empty():
+			for f in DirAccess.get_files_at(dir):
+				files.append(dir.path_join(f))
+	for path in files:
+		if path.get_extension().to_lower() in ["ogg", "egg"]:
+			out.append({"title": path.get_file().get_basename(), "artist": "live map", "song_path": path,
+				"live": true, "difficulties": [{"name": "Live map"}]})
+	out.sort_custom(func(a, b): return String(a.title).naturalnocasecmp_to(b.title) < 0)
+	return out
+
+
 ## Chart seconds for a song-clock reading: the level's song offset says how far the audio runs ahead of the chart.
 static func chart_time(song_seconds: float, lv: Level) -> float:
 	return song_seconds - (lv.song_offset if lv else 0.0)
 
 
 func tick(delta: float) -> void:
-	var now: float = chart_time(music.song_time(), level) if music else 0.0
+	var song: float = music.song_time() if music else 0.0
+	var now: float = chart_time(song, level) if music else 0.0
+	if music is SongPlayer and music.is_live():
+		music.advance_live(song)                 # place the notes of a song without a map
 	if music:
 		stage.beat(now, music.beat_len(), delta)
 	if state == State.PLAYING:
@@ -94,6 +120,8 @@ func start_level(lv: Level) -> void:
 		music = SongPlayer.from_file(lv.song_path, lv.bpm)
 	add_child(music)
 	spawner.reset(lv)
+	if LevelGenerator.is_live(lv):                # a retry keeps the notes made so far
+		(music as SongPlayer).generate_into(lv, spawner.lead_time())
 	stage.speed = spawner.speed                # the floor scrolls with the cubes
 	fx.clear()
 	keeper.reset()
@@ -178,7 +206,9 @@ func on_menu_chosen(index: int) -> void:
 			else:
 				_show_songs(_menu_page + 1 if first + SONGS_PER_PAGE < _songs.size() else 0)
 		"difficulty":
-			if index < _menu_song.difficulties.size():
+			if index < _menu_song.difficulties.size() and _menu_song.get("live", false):
+				start_level(LevelGenerator.live(_menu_song.song_path))
+			elif index < _menu_song.difficulties.size():
 				start_level(LevelLoader.load_level(_menu_song, _menu_song.difficulties[index]))
 			else:
 				_show_songs(_menu_page)
