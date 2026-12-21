@@ -3,11 +3,22 @@ extends Node3D
 ## Neon tunnel the cubes fly through: scrolling grid floor, frames rushing toward the player,
 ## side lasers and a horizon sun. Everything brightens on the kick (beat(song_time, beat_len)).
 ## flash() tints the lasers for a moment, used when the combo breaks.
+## Blender set pieces join when their .glb exists (AssetLibrary): the player's platform, a skyline beyond
+## the fog, PILLARS_PER_SIDE beat pillars per side glowing in the saber colours, and arches whose ring
+## swells 1.0–1.0 + RING_KICK on the kick. A missing model just leaves the built-in tunnel.
 
 const LENGTH := 48.0            # how far the tunnel reaches
 const FRAME_GAP := 4.0
 const WIDTH := 6.0
 const HEIGHT := 4.4
+const PLATFORM_POS := Vector3(0, 0, 0.4)   # under the player's feet (camera z)
+const PILLARS_PER_SIDE := 6
+const PILLAR_X := 4.2                      # outside the 6 m tunnel; pillars are 0.97 m wide
+const PILLAR_FIRST_Z := -6.0
+const PILLAR_GAP := 7.0
+const ARCHES_Z := [-20.0, -40.0]           # the first stands where notes appear (NoteSpawner.SPAWN_DIST at most)
+const RING_KICK := 0.08
+const SKYLINE_TINT := Color(0.5, 0.42, 0.78)   # multiplies the ridge's vertex colours toward the violet sky
 
 var speed := 8.0                # m/s, the cube speed, so the world moves with the notes
 var hit_z := -0.7
@@ -19,6 +30,11 @@ var _neon_mat := ShaderMaterial.new()
 var _sun_mat := ShaderMaterial.new()
 var _frames: Array[MeshInstance3D] = []
 var _flash := 0.0
+var platform: Node3D                             # null without its model, like each set piece
+var skyline: Node3D
+var pillars: Array[Node3D] = []
+var rings: Array[Node3D] = []                    # the arches' rings, scaled on the kick
+var _glow_mats: Array[StandardMaterial3D] = []   # pillar and arch glow, brightened on the kick
 
 
 func _ready() -> void:
@@ -66,6 +82,7 @@ func _ready() -> void:
 	var sun := QuadMesh.new()
 	sun.size = Vector2(26, 26)
 	_add_mesh(sun, _sun_mat, Vector3(0, 3.0, -LENGTH - 2.0))
+	_add_set_pieces()
 
 
 ## Call every frame with the music clock.
@@ -82,11 +99,76 @@ func beat(song_time: float, beat_len: float, delta: float) -> void:
 	var shift := fposmod(scroll, FRAME_GAP)
 	for i in _frames.size():
 		_frames[i].position.z = -LENGTH + i * FRAME_GAP + shift
+	for r in rings:
+		r.scale = Vector3.ONE * (1.0 + RING_KICK * pulse)
+	for m in _glow_mats:
+		m.emission_energy_multiplier = 0.4 + 2.0 * pulse
 
 
 func flash(c: Color) -> void:
 	_neon_mat.set_shader_parameter("flash_color", c)
 	_flash = 1.0
+
+
+func _add_set_pieces() -> void:
+	platform = AssetLibrary.model("terrain", "stage_platform")
+	if platform:
+		platform.position = PLATFORM_POS
+		AssetLibrary.override(platform, "emissive", AssetLibrary.tinted(platform, "emissive", accent, 1.2))
+		_add_model(platform)
+
+	skyline = AssetLibrary.model("terrain", "skyline_ridge")
+	if skyline:
+		for name in ["body", "emissive"]:          # far beyond the fog's end: draw it unfogged
+			var m := AssetLibrary.find_material(skyline, name) as BaseMaterial3D
+			if m:
+				var clear := m.duplicate() as BaseMaterial3D
+				clear.disable_fog = true
+				if name == "body":
+					clear.albedo_color = SKYLINE_TINT
+				AssetLibrary.override(skyline, name, clear)
+		_add_model(skyline)
+
+	for side in [0, 1]:
+		var glow: StandardMaterial3D = null
+		for i in PILLARS_PER_SIDE:
+			var pillar := AssetLibrary.model("stage", "beat_pillar")
+			if pillar == null:
+				break
+			if glow == null:
+				glow = _glow(pillar, colors[side])
+			AssetLibrary.override(pillar, "emissive", glow)
+			pillar.position = Vector3((side * 2 - 1) * PILLAR_X, 0, PILLAR_FIRST_Z - i * PILLAR_GAP)
+			pillars.append(pillar)
+			_add_model(pillar)
+
+	var arch_glow: StandardMaterial3D = null
+	for z: float in ARCHES_Z:
+		var arch := AssetLibrary.model("stage", "pulse_arch")
+		if arch == null:
+			break
+		if arch_glow == null:
+			arch_glow = _glow(arch, accent)
+		AssetLibrary.override(arch, "emissive", arch_glow)
+		arch.position = Vector3(0, 0, z)
+		var ring := arch.find_child("ring", true, false) as Node3D
+		if ring:
+			rings.append(ring)
+		_add_model(arch)
+
+
+## One shared copy of the model's emissive material in `color`, pulsed by beat().
+func _glow(model: Node3D, color: Color) -> StandardMaterial3D:
+	var m := AssetLibrary.tinted(model, "emissive", color, 1.0)
+	if m:
+		_glow_mats.append(m)
+	return m
+
+
+func _add_model(model: Node3D) -> void:
+	for mi: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(model)
 
 
 func _add_mesh(mesh: Mesh, mat: Material, pos: Vector3) -> MeshInstance3D:
