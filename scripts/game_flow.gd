@@ -46,8 +46,13 @@ func song_count() -> int:
 	return _songs.size()
 
 
+## Chart seconds for a song-clock reading: the level's song offset says how far the audio runs ahead of the chart.
+static func chart_time(song_seconds: float, lv: Level) -> float:
+	return song_seconds - (lv.song_offset if lv else 0.0)
+
+
 func tick(delta: float) -> void:
-	var now: float = music.song_time() if music else 0.0
+	var now: float = chart_time(music.song_time(), level) if music else 0.0
 	if music:
 		stage.beat(now, music.beat_len(), delta)
 	if state == State.PLAYING:
@@ -89,6 +94,7 @@ func start_level(lv: Level) -> void:
 		music = SongPlayer.from_file(lv.song_path, lv.bpm)
 	add_child(music)
 	spawner.reset(lv)
+	stage.speed = spawner.speed                # the floor scrolls with the cubes
 	fx.clear()
 	keeper.reset()
 	_in_wall = false
@@ -246,7 +252,7 @@ func _miss(at: Vector3, text: String, cost: float) -> void:
 
 ## Head inside a wall drains energy and breaks the combo once on the way in.
 func _check_head(delta: float) -> void:
-	var inside := spawner.head_in_wall(rig.camera.global_position, music.song_time())
+	var inside := spawner.head_in_wall(rig.camera.global_position, chart_time(music.song_time(), level))
 	if inside:
 		keeper.in_wall(delta, not _in_wall)
 	_in_wall = inside
