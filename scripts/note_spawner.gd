@@ -16,6 +16,7 @@ const SPAWN_DIST := 20.0       # metres the cubes travel at most
 const SPEED := 8.0             # m/s for the built-in level, so a cube is visible 2.5 s before its beat
 const HIT_Z := -0.7            # where a cube sits exactly on the beat
 const HIT_RADIUS := 0.3        # blade-to-cube-centre distance that counts
+const WRONG_HIT_RADIUS := 0.2  # the other colour needs a clearer hit: community maps pack both colours side by side
 const CUT_LENIENCY := 0.42     # cos of the widest angle (65°) between swing and arrow that still counts
 const LANE_W := 0.45
 const LANES_X := [-0.675, -0.225, 0.225, 0.675]
@@ -33,15 +34,20 @@ var next_wall := 0
 var _lead := SPAWN_DIST / SPEED
 
 
-## Clears the lane and starts `lv` from its first event.
-func reset(lv: Level) -> void:
-	level = lv
+## Takes everything off the lane.
+func clear() -> void:
 	for c in cubes:
 		(c.node as Node3D).queue_free()
 	cubes.clear()
 	for w in walls:
 		(w.node as Node3D).queue_free()
 	walls.clear()
+
+
+## Clears the lane and starts `lv` from its first event.
+func reset(lv: Level) -> void:
+	clear()
+	level = lv
 	next_note = 0
 	next_wall = 0
 	speed = lv.note_jump_speed if lv.note_jump_speed > 0.0 else SPEED
@@ -155,7 +161,7 @@ func judge(rig: SaberRig) -> void:
 					cubes.remove_at(k)
 					bomb_cut.emit(c.node, i)
 				continue
-			if d < HIT_RADIUS:
+			if d < (HIT_RADIUS if c.hand == i else WRONG_HIT_RADIUS):
 				cubes.remove_at(k)
 				if c.hand != i:
 					note_wrong_saber.emit(c.node, i)

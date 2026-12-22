@@ -30,6 +30,11 @@ func _process(_d: float) -> void:
 	_fill()
 
 
+## Freezes or continues the track; same call as SongPlayer.
+func set_held(on: bool) -> void:
+	stream_paused = on
+
+
 func beat_len() -> float:
 	return 60.0 / bpm
 

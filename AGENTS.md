@@ -25,9 +25,19 @@ flowchart LR
 ## Postup (jeden krok = jedno sezení)
 
 1. **Rozhovor o hře**: zeptej se mě, co by hra měla mít navíc, jak má vypadat, jak se má jmenovat. Sepiš to do `DESIGN.md`.
-2. **Hratelný základ** (už hotový ve složce `pico-saber`): kostky letí v pevném tempu 120 BPM na vygenerovaný beat, meče na ovladačích, zásah nebo minutí, skóre a combo, A/X = restart. Kód je v `scripts/main.gd` a `scripts/beat_synth.gd`, test v `tests/smoke.gd`.
+2. **Hratelný základ** (už hotový ve složce `pico-saber`): kostky letí v pevném tempu 120 BPM na vygenerovaný beat, meče na ovladačích, zásah nebo minutí, skóre a combo. A/B/X/Y = pauza (pokračovat, znovu, písničky); v menu sekni, nebo namiř a zmáčkni trigger. Kód je v `scripts/main.gd` a `scripts/beat_synth.gd`, test v `tests/smoke.gd`.
 3. **BPM a generátor**: nahradit pevné tempo analýzou písničky (soubor `.ogg` nebo `.mp3` v projektu), kostky se generují dopředu.
 4. **Ladění**: obtížnost, efekty, výběr písniček.
+
+## Mapy od komunity (priorita)
+
+Hraje mapy ve formátu BeatSaver (v2, v3, v4). Stažený `.zip` stačí nahrát, hra si ho rozbalí a ukáže v seznamu:
+
+```bash
+adb push mapa.zip /sdcard/Android/data/com.sparesparrow.picosaber/files/levels/
+```
+
+Mapy ani písničky do repozitáře nepatří. Zatím se nehrají oblouky, články řetězů a změny rychlosti kostek (`njsEvents`).
 
 ## Technika (nic nevymýšlej, převezmi)
 

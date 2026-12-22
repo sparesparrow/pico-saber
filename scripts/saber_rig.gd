@@ -4,8 +4,10 @@ extends Node3D
 ## blade moved this frame (swing, tip speed) for hit tests, the cut scorers and the menu.
 ## Without a headset the sabers hang in front of the camera and autoplay() swings them.
 
-## Controller button by OpenXR name ("ax_button", "by_button", ...).
-signal button_pressed(name: String)
+## Controller button by OpenXR name ("ax_button", "by_button", "trigger_click", ...) and the hand that pressed it.
+signal button_pressed(name: String, hand: int)
+## The headset came off or a system menu is in front of the game.
+signal focus_lost
 ## Autoplay jumped saber `hand` to a new cube: that motion is not a swing.
 signal teleported(hand: int)
 
@@ -39,6 +41,7 @@ func _init_xr() -> void:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		get_viewport().use_xr = true
 		xr_interface.session_begun.connect(_on_session_begun)
+		xr_interface.session_visible.connect(focus_lost.emit)   # visible, no longer focussed
 	else:
 		push_warning("OpenXR not initialised; running desktop autoplay")
 
@@ -67,7 +70,7 @@ func _build() -> void:
 			var ctrl := XRController3D.new()
 			ctrl.tracker = "left_hand" if i == 0 else "right_hand"
 			ctrl.pose = "aim"
-			ctrl.button_pressed.connect(button_pressed.emit)
+			ctrl.button_pressed.connect(button_pressed.emit.bind(i))
 			controllers.append(ctrl)
 			holder = ctrl
 		else:

@@ -5,7 +5,9 @@ class_name LevelLoader
 ## Timing: BPM changes (v2 `_events` type 100, v3 `bpmEvents`, v4 audio-data `bpmData` regions) are baked into the
 ## event times; song offset and note jump speed are stored on the Level for the player to use.
 ## Only the Standard characteristic is played; arcs and chain links are ignored.
-## Push a level with:  adb push <folder> /sdcard/Android/data/com.sparesparrow.picosaber/files/levels/
+## A level may also stay the .zip BeatSaver serves: unpack_zips() opens it into ROOT.
+## Push a level with:  adb push <folder or .zip> /sdcard/Android/data/com.sparesparrow.picosaber/files/levels/
+## v3/v4 files leave out fields that are 0, so every default below is 0 (cut direction 0 = up).
 ## No maps or songs ship with the game.
 
 const ROOT := "user://levels"
@@ -16,7 +18,46 @@ const CUT_DIRS := [Vector2(0, 1), Vector2(0, -1), Vector2(-1, 0), Vector2(1, 0),
 	Vector2(-0.7071, 0.7071), Vector2(0.7071, 0.7071), Vector2(-0.7071, -0.7071), Vector2(0.7071, -0.7071), Vector2.ZERO]
 ## NJS (m/s) a map gets when it leaves `noteJumpMovementSpeed` at 0.
 const DEFAULT_NJS := {"Easy": 10.0, "Normal": 10.0, "Hard": 10.0, "Expert": 12.0, "ExpertPlus": 16.0}
+const ZIP_TYPES := ["dat", "egg", "ogg"]
 const MAX_HALF_JUMP := 17.999   # metres: the half jump is halved until it fits
+
+
+## Every playable song on this platform, newly added zips included.
+static func find_songs() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for root in roots():
+		DirAccess.make_dir_recursive_absolute(root)     # the app must own the folder adb pushes into
+		unpack_zips(root, ROOT)
+	for root in roots():
+		out.append_array(list_songs(root))
+	return out
+
+
+## Unpacks each <from>/<name>.zip into <to>/<name>/ once; the zip stays where it is.
+## Only the map and song files are taken, by bare file name, so no entry can land outside its folder.
+static func unpack_zips(from: String, to: String) -> void:
+	for file in DirAccess.get_files_at(from):
+		if file.get_extension().to_lower() != "zip":
+			continue
+		var dir := to.path_join(file.get_basename())
+		if DirAccess.dir_exists_absolute(dir):
+			continue
+		var zip := ZIPReader.new()
+		if zip.open(from.path_join(file)) != OK:
+			push_warning("not a readable zip: " + file)
+			continue
+		var part := dir + ".part"                       # renamed when complete, so a crash leaves no half level
+		DirAccess.make_dir_recursive_absolute(part)
+		var complete := true
+		for entry in zip.get_files():
+			if entry.get_extension().to_lower() in ZIP_TYPES:
+				var f := FileAccess.open(part.path_join(entry.get_file()), FileAccess.WRITE)
+				complete = f != null and f.store_buffer(zip.read_file(entry)) and complete
+		zip.close()
+		if complete:
+			DirAccess.rename_absolute(part, dir)
+		else:
+			push_warning("could not unpack " + file)
 
 
 ## Folders searched for levels on this platform.
@@ -34,6 +75,8 @@ static func list_songs(root: String = ROOT) -> Array[Dictionary]:
 	if not DirAccess.dir_exists_absolute(root):
 		return out
 	for folder in DirAccess.get_directories_at(root):
+		if folder.ends_with(".part"):                   # an unpack that never finished
+			continue
 		var info := read_info(root.path_join(folder))
 		if not info.is_empty() and not info.difficulties.is_empty() and FileAccess.file_exists(info.song_path):
 			out.append(info)
@@ -121,7 +164,7 @@ static func parse_beatmap(lv: Level, j: Dictionary, audio_data: Dictionary = {})
 		for n in j.get("colorNotes", []):
 			var d := _meta(nd, n)
 			if not d.is_empty():
-				lv.add_note(beat_time(tempo, float(n.get("b", 0))), _lane(d.get("x", 0)), _layer(d.get("y", 0)), clampi(int(d.get("c", 0)), 0, 1), _cut(d.get("d", 8)))
+				lv.add_note(beat_time(tempo, float(n.get("b", 0))), _lane(d.get("x", 0)), _layer(d.get("y", 0)), clampi(int(d.get("c", 0)), 0, 1), _cut(d.get("d", 0)))
 		var bd: Array = j.get("bombNotesData", [])
 		for n in j.get("bombNotes", []):
 			var d := _meta(bd, n)
@@ -134,7 +177,7 @@ static func parse_beatmap(lv: Level, j: Dictionary, audio_data: Dictionary = {})
 				_add_wall(lv, tempo, float(o.get("b", 0)), float(d.get("d", 0)), int(d.get("x", 0)), int(d.get("w", 1)), int(d.get("y", 0)), int(d.get("h", 5)))
 	elif j.has("colorNotes") or j.has("bombNotes"):         # v3
 		for n in j.get("colorNotes", []):
-			lv.add_note(beat_time(tempo, float(n.get("b", 0))), _lane(n.get("x", 0)), _layer(n.get("y", 0)), clampi(int(n.get("c", 0)), 0, 1), _cut(n.get("d", 8)))
+			lv.add_note(beat_time(tempo, float(n.get("b", 0))), _lane(n.get("x", 0)), _layer(n.get("y", 0)), clampi(int(n.get("c", 0)), 0, 1), _cut(n.get("d", 0)))
 		for n in j.get("bombNotes", []):
 			lv.add_bomb(beat_time(tempo, float(n.get("b", 0))), _lane(n.get("x", 0)), _layer(n.get("y", 0)))
 		for o in j.get("obstacles", []):
@@ -217,11 +260,12 @@ static func _add_wall(lv: Level, tempo: Array[Dictionary], beat: float, beats: f
 	lv.add_wall(t, beat_time(tempo, beat + beats) - t, x, maxi(w, 1), y, maxi(h, 1))
 
 
-## v4 side-table entry an object points at with `i`; {} if the index is out of range.
+## v4 side-table entry an object points at with `i`, never empty (an all-zero entry may be written {});
+## {} if the index is out of range.
 static func _meta(table: Array, obj: Dictionary) -> Dictionary:
 	var i := int(obj.get("i", 0))
 	if i >= 0 and i < table.size() and typeof(table[i]) == TYPE_DICTIONARY:
-		return table[i]
+		return (table[i] as Dictionary).merged({"x": 0})
 	return {}
 
 

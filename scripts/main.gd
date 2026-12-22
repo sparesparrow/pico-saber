@@ -76,6 +76,7 @@ func _ready() -> void:
 	add_child(flow)
 
 	rig.button_pressed.connect(flow.on_button)
+	rig.focus_lost.connect(flow.pause)
 	rig.teleported.connect(keeper.reset_scorer)
 	menu.chosen.connect(flow.on_menu_chosen)
 	spawner.note_cut.connect(flow.on_note_cut)
