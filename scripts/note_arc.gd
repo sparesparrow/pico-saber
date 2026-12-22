@@ -10,8 +10,9 @@ const FAINT := 0.65            # and of one the game added
 static var _mesh: ArrayMesh
 
 
-## `arc` as in Level.arcs; `from` and `to` are its ends in lane space, `depth` the metres between them.
-static func make(arc: Dictionary, from: Vector2, to: Vector2, depth: float, jump: float, colors: Array) -> MeshInstance3D:
+## `arc` as in Level.arcs; `from` and `to` are its ends in lane space, `depth` the metres between them,
+## `jump` and `flight` the metres a note covers at its speed in lead_time() and spawn_time().
+static func make(arc: Dictionary, from: Vector2, to: Vector2, depth: float, jump: float, flight: float, colors: Array) -> MeshInstance3D:
 	if _mesh == null:
 		_mesh = _strip()
 	var mat := ShaderMaterial.new()
@@ -24,6 +25,7 @@ static func make(arc: Dictionary, from: Vector2, to: Vector2, depth: float, jump
 	mat.set_shader_parameter("p3", to)
 	mat.set_shader_parameter("depth", depth)
 	mat.set_shader_parameter("jump", jump)
+	mat.set_shader_parameter("flight", flight)
 	mat.set_shader_parameter("hit_z", NoteSpawner.HIT_Z)
 	mat.set_shader_parameter("rise", NoteSpawner.RISE)
 	mat.set_shader_parameter("low_y", NoteSpawner.LANES_Y[0])

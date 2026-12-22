@@ -77,6 +77,7 @@ func tick(delta: float) -> void:
 	if music:
 		stage.beat(now, music.beat_len(), delta)
 	if state == State.PLAYING:
+		spawner.run_log.frame(delta)
 		spawner.spawn_until(now + spawner.spawn_time())
 		if autoplay:
 			rig.autoplay(now, spawner)
@@ -121,6 +122,7 @@ func start_level(lv: Level) -> void:
 		music = SongPlayer.from_file(lv.song_path, lv.bpm)
 	add_child(music)
 	spawner.reset(lv)
+	spawner.run_log.reset()
 	stage.speed = spawner.speed                # the floor scrolls with the cubes
 	fx.clear()
 	keeper.reset()
@@ -148,6 +150,7 @@ func _run_countdown(now: float) -> void:
 
 func _finish(cleared: bool) -> void:
 	keeper.flush()
+	spawner.run_log.save(level)
 	if not cleared:
 		music.set_held(true)              # the world freezes on a fail
 		for n in spawner.remove_notes():
@@ -238,6 +241,7 @@ func pause() -> void:
 	if state != State.PLAYING or autoplay:
 		return
 	state = State.PAUSED
+	spawner.run_log.save(level)
 	_resume_in = 0.0
 	music.set_held(true)
 	hud.set_veil(0.0)

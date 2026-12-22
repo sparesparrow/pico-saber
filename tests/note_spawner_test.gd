@@ -84,7 +84,7 @@ func _initialize() -> void:
 	near(GameFlow.chart_time(1.0, built_in), 1.0, "no offset on the built-in level")
 
 	# A note rises from the bottom row to its own, and is there, upright and larger, on its beat.
-	near(NoteSpawner.height_at(1.8, 0.0), NoteSpawner.LANES_Y[0], "jump starts at the bottom row")
+	near(NoteSpawner.height_at(1.8, 0.0), NoteSpawner.LANES_Y[0], "flight starts at the bottom row")
 	near(NoteSpawner.height_at(1.8, NoteSpawner.RISE), 1.8, "risen before the beat")
 	var cube: Node3D = first.node
 	near(cube.position.y, first.at.y, "at its height on the beat")

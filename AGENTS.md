@@ -43,6 +43,12 @@ Vyzkoušení bez hráče: hra sama projede nahrané mapy a do logu vypíše řá
 adb shell 'am start -n com.sparesparrow.picosaber/com.godot.game.GodotAppLauncher --esa command_line_params "--,--demo,--demo-seconds=30"'
 ```
 
+Jak dopadla která kostka v poslední hře (vzdálenost meče, předstih, rychlost, úhel) a kolik bylo fps:
+
+```bash
+adb shell run-as com.sparesparrow.picosaber cat files/last_run.csv
+```
+
 Mapy ani písničky do repozitáře nepatří. Čáry mezi kostkami (oblouky) bere hra z mapy; když je mapa nemá, dopočítá je. Zatím se nehrají články řetězů a změny rychlosti kostek (`njsEvents`).
 
 ## Technika (nic nevymýšlej, převezmi)

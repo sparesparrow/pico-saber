@@ -13,8 +13,9 @@ uniform vec2 p2;
 uniform vec2 p3;
 uniform float depth = 1.0;              // metres between the two notes
 uniform float hit_z = -0.7;
-uniform float jump = 10.0;              // metres a note travels from its jump to hit_z
-uniform float rise = 0.7;               // part of the jump after which it is at full height
+uniform float jump = 10.0;              // metres before hit_z where notes reach their steady speed
+uniform float flight = 13.0;            // metres their whole flight would be at that speed
+uniform float rise = 0.4;               // part of the flight after which it is at full height
 uniform float low_y = 0.8;
 
 varying float world_z;
@@ -23,7 +24,7 @@ vec3 along(float t, float node_z) {
 	float s = 1.0 - t;
 	vec2 xy = s * s * s * p0 + 3.0 * s * s * t * p1 + 3.0 * s * t * t * p2 + t * t * t * p3;
 	float z = node_z - depth * t;
-	float left = 1.0 - clamp((1.0 - (hit_z - z) / jump) / rise, 0.0, 1.0);
+	float left = 1.0 - clamp((1.0 - (hit_z - z) / flight) / rise, 0.0, 1.0);
 	return vec3(xy.x, xy.y - (xy.y - low_y) * left * left, z);
 }
 

@@ -1,7 +1,7 @@
 class_name NoteSpawner
 extends Node3D
 ## Everything that flies at the player: notes, bombs, walls and flow lines from the level. A note rushes in from
-## afar, jumps lead_time() before its beat (rising from the bottom row to its own while it turns upright), then
+## afar, rising from the bottom row to its own while it turns upright, and from lead_time() before its beat
 ## flies at the level's note speed and arrives at HIT_Z exactly on its beat. Cubes pulse with the music.
 ## Times here are chart seconds (GameFlow takes the level's song offset off the song clock). judge() tests the blades against the cubes and
 ## hands every touched cube over in a signal; the receiver disposes of the node (slice, sparks, free).
@@ -18,17 +18,18 @@ const SPEED := 8.0             # m/s for the built-in level, so a cube is visibl
 const HIT_Z := -0.7            # where a cube sits exactly on the beat
 const HIT_RADIUS := 0.4        # blade-to-cube-centre distance that counts, a little outside the cube
 const WRONG_HIT_RADIUS := 0.22  # the other colour needs a clearer hit: community maps pack both colours side by side
+const CORE_RADIUS := 0.26      # a swing the wrong way counts only this deep in the cube, so a wind-up nearby is no bad cut
 const CUT_LENIENCY := 0.42     # cos of the widest angle (65°) between swing and arrow that still counts
-const LANE_W := 0.55
-const LANES_X := [-0.825, -0.275, 0.275, 0.825]
-const LANES_Y := [0.78, 1.29, 1.8]
+const LANE_W := 0.5
+const LANES_X := [-0.75, -0.25, 0.25, 0.75]
+const LANES_Y := [0.8, 1.27, 1.74]
 const RUSH_TIME := 0.3         # seconds of the rush before the jump
 const RUSH_DIST := 25.0        # metres it covers on top of the note speed
-const RISE := 0.7              # part of the jump after which a note is at its height
-const TURN := 0.45             # part of the jump after which it is upright
-const TILT := 0.9              # radians it starts tilted
+const RISE := 0.4              # part of its flight (spawn_time) after which a note is at its height: the player aims early
+const TURN := 0.35             # part of its flight after which it is upright
+const TILT := 0.5              # radians it starts tilted, small enough to read the arrow
 const PULSE := 0.08            # how much cubes swell on every beat
-const POP := 0.14              # how much a cube swells as its own beat comes
+const POP := 0.06              # how much a cube swells as its own beat comes
 const POP_TIME := 0.3          # seconds before the beat that starts
 const WALL_LAYERS := [0.0, 0.6, 1.3]   # bottom of a wall starting at layer y
 const WALL_UNIT := 0.5         # metres per wall height unit (full height = 5)
@@ -39,6 +40,7 @@ var speed := SPEED                       # m/s for this level: its note jump spe
 var cubes: Array[Dictionary] = []        # {node, kind, hand, arrive, cut, at: Vector2 lane position, turn}
 var walls: Array[Dictionary] = []        # {node, time, duration, x0, x1, y0, y1}
 var arcs: Array[Dictionary] = []         # {node, time, tail_time}
+var run_log := RunLog.new()
 var next_note := 0
 var next_wall := 0
 var next_arc := 0
@@ -125,7 +127,8 @@ func _spawn(e: Dictionary) -> void:
 	var mi := NoteCube.make(e.hand, SaberRig.COLORS, e.cut)
 	add_child(mi)
 	cubes.append({"node": mi, "kind": "note", "hand": e.hand, "arrive": e.time, "cut": e.cut,
-		"at": Vector2(LANES_X[e.x], LANES_Y[e.y]), "turn": mi.rotation.z})
+		"at": Vector2(LANES_X[e.x], LANES_Y[e.y]), "turn": mi.rotation.z,
+		"near": INF, "near_early": 0.0, "near_speed": 0.0, "near_angle": 0.0})
 
 
 func _spawn_bomb(e: Dictionary) -> void:
@@ -137,7 +140,7 @@ func _spawn_bomb(e: Dictionary) -> void:
 
 func _spawn_arc(e: Dictionary) -> void:
 	var mi := NoteArc.make(e, Vector2(LANES_X[e.x], LANES_Y[e.y]), Vector2(LANES_X[e.tail_x], LANES_Y[e.tail_y]),
-		(e.tail_time - e.time) * speed, _lead * speed, SaberRig.COLORS)
+		(e.tail_time - e.time) * speed, _lead * speed, spawn_time() * speed, SaberRig.COLORS)
 	add_child(mi)
 	arcs.append({"node": mi, "time": e.time, "tail_time": e.tail_time})
 
@@ -165,6 +168,7 @@ func move(now: float, head_z: float) -> void:
 			n.queue_free()
 			cubes.remove_at(i)
 			if c.kind == "note":
+				run_log.note("miss", c)
 				note_missed.emit(Vector3(n.position.x, n.position.y, HIT_Z - 0.4))
 	for i in range(walls.size() - 1, -1, -1):
 		var w: Dictionary = walls[i]
@@ -187,16 +191,16 @@ func _place(c: Dictionary, now: float, swell: float) -> void:
 	var n: Node3D = c.node
 	var left: float = c.arrive - now
 	var rush := clampf((left - _lead) / RUSH_TIME, 0.0, 1.0)
-	var jumped := clampf(1.0 - left / _lead, 0.0, 1.0)
-	n.position = Vector3(c.at.x, height_at(c.at.y, jumped), lane_z(c.arrive, now) - RUSH_DIST * rush * rush)
+	var flown := clampf(1.0 - left / spawn_time(), 0.0, 1.0)
+	n.position = Vector3(c.at.x, height_at(c.at.y, flown), lane_z(c.arrive, now) - RUSH_DIST * rush * rush)
 	if c.kind == "note":
-		n.rotation.z = c.turn + TILT * (1.0 if c.hand == 0 else -1.0) * (1.0 - smoothstep(0.0, TURN, jumped))
+		n.rotation.z = c.turn + TILT * (1.0 if c.hand == 0 else -1.0) * (1.0 - smoothstep(0.0, TURN, flown))
 		n.scale = Vector3.ONE * NoteCube.SCALE * (swell + POP * smoothstep(POP_TIME, 0.0, left))
 
 
-## Height of a note bound for `y` after `jumped` (0..1) of its jump. shaders/note_arc.gdshader does the same.
-static func height_at(y: float, jumped: float) -> float:
-	var left := 1.0 - clampf(jumped / RISE, 0.0, 1.0)
+## Height of a note bound for `y` after `flown` (0..1) of its flight. shaders/note_arc.gdshader does the same.
+static func height_at(y: float, flown: float) -> float:
+	var left := 1.0 - clampf(flown / RISE, 0.0, 1.0)
 	return y - (y - LANES_Y[0]) * left * left
 
 
@@ -221,14 +225,28 @@ func judge(rig: SaberRig) -> void:
 					cubes.remove_at(k)
 					bomb_cut.emit(c.node, i)
 				continue
-			if d < (HIT_RADIUS if c.hand == i else WRONG_HIT_RADIUS):
-				cubes.remove_at(k)
-				if c.hand != i:
+			var along := 1.0                           # cos between swing and arrow
+			if c.cut != Vector2.ZERO:
+				along = Vector2(rig.swing[i].x, rig.swing[i].y).normalized().dot(c.cut)
+			if c.hand == i and d < c.near:
+				c.near = d
+				c.near_early = (HIT_Z - p.z) / speed
+				c.near_speed = rig.tip_speed[i]
+				c.near_angle = rad_to_deg(acos(clampf(along, -1.0, 1.0)))
+			if c.hand != i:
+				if d < WRONG_HIT_RADIUS:
+					cubes.remove_at(k)
+					run_log.note("wrong_saber", c)
 					note_wrong_saber.emit(c.node, i)
-				elif c.cut != Vector2.ZERO and Vector2(rig.swing[i].x, rig.swing[i].y).normalized().dot(c.cut) < CUT_LENIENCY:
-					note_bad_cut.emit(c.node, i)
-				else:
+			elif along >= CUT_LENIENCY:
+				if d < HIT_RADIUS:
+					cubes.remove_at(k)
+					run_log.note("cut", c)
 					note_cut.emit(c.node, i)
+			elif d < CORE_RADIUS:
+				cubes.remove_at(k)
+				run_log.note("bad_cut", c)
+				note_bad_cut.emit(c.node, i)
 
 
 static func _dist_to_segment(p: Vector3, a: Vector3, b: Vector3) -> float:
