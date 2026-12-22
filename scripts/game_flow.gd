@@ -31,11 +31,18 @@ var _songs: Array[Dictionary] = []
 var _menu_actions: Array[Callable] = []   # what each shown item does
 var _menu_back: Callable
 var _resume_in := 0.0
+var _demo: DemoRun                       # plays the installed maps by itself when asked on the command line
 
 
 ## Opens the song list; the desktop demo starts the built-in level.
 func begin() -> void:
-	if autoplay:
+	_demo = DemoRun.from_args(OS.get_cmdline_user_args())
+	if _demo:
+		_songs = LevelLoader.find_songs()
+		autoplay = true
+		_demo.pick(_songs)
+		_next_demo()
+	elif autoplay:
 		_start_built_in()
 	else:
 		open_songs()
@@ -48,6 +55,21 @@ func song_count() -> int:
 ## Chart seconds for a song-clock reading: the level's song offset says how far the audio runs ahead of the chart.
 static func chart_time(song_seconds: float, lv: Level) -> float:
 	return song_seconds - (lv.song_offset if lv else 0.0)
+
+
+## The demo's next level; the song list once all were played.
+func _next_demo() -> void:
+	var lv := _demo.next_level()
+	if lv:
+		start_level(lv)
+	else:
+		_end_demo()
+
+
+func _end_demo() -> void:
+	_demo = null
+	autoplay = not rig.xr_active
+	open_songs()
 
 
 func tick(delta: float) -> void:
@@ -72,13 +94,18 @@ func tick(delta: float) -> void:
 				_finish(false)
 			elif now > level.length + 1.0 and spawner.is_empty():
 				_finish(true)
+			elif _demo and _demo.is_over(now, delta):
+				_finish(true)
 		State.MENU, State.PAUSED, State.RESULTS:
 			_run_resume(delta)
 			menu.handle(rig.segments(), rig.tip_speed, delta)
 			if state == State.RESULTS and autoplay:
 				_results_t += delta
-				if _results_t > 5.0:
-					start_level(level)
+				if _results_t > (1.0 if _demo else 5.0):
+					if _demo:
+						_next_demo()
+					else:
+						start_level(level)
 
 
 # Level flow --------------------------------------------------------------
@@ -128,6 +155,8 @@ func _finish(cleared: bool) -> void:
 			n.queue_free()
 	state = State.RESULTS
 	_results_t = 0.0
+	if _demo:
+		_demo.report(level, keeper)
 	hud.set_veil(0.0)
 	var acc := keeper.accuracy()
 	var body := "%s%s\n\nScore %d    Rank %s\nAccuracy %.1f %%    Max combo %d\nNotes %d / %d" % [
@@ -188,8 +217,16 @@ func _show_difficulties(song: Dictionary, page: int) -> void:
 	_open_menu(song.title, song.artist, items, back)
 
 
+## Loads on a worker thread: a map full of light effects takes seconds on the headset, which must keep rendering.
 func _start_song(song: Dictionary, difficulty: Dictionary) -> void:
-	start_level(LevelLoader.load_level(song, difficulty))
+	menu.hide_menu()
+	hud.show_title("LOADING", 60.0)
+	var loaded: Array[Level] = [null]
+	var task := WorkerThreadPool.add_task(func(): loaded[0] = LevelLoader.load_level(song, difficulty))
+	while not WorkerThreadPool.is_task_completed(task):
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(task)
+	start_level(loaded[0])
 
 
 func _start_built_in() -> void:
@@ -233,6 +270,9 @@ func on_menu_chosen(index: int) -> void:
 
 ## Playing: any face button pauses. In a menu: trigger or A/X picks what that saber points at, B/Y goes back.
 func on_button(name: String, hand: int) -> void:
+	if _demo:
+		_end_demo()                             # somebody wants to play
+		return
 	var back := name in ["by_button", "menu_button"]
 	if state == State.PLAYING:
 		if back or name == "ax_button":

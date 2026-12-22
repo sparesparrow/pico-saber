@@ -37,6 +37,12 @@ Hraje mapy ve formátu BeatSaver (v2, v3, v4). Stažený `.zip` stačí nahrát,
 adb push mapa.zip /sdcard/Android/data/com.sparesparrow.picosaber/files/levels/
 ```
 
+Vyzkoušení bez hráče: hra sama projede nahrané mapy a do logu vypíše řádky `DEMO` (zásahy, fps). Na PC totéž s `-- --demo`.
+
+```bash
+adb shell 'am start -n com.sparesparrow.picosaber/com.godot.game.GodotAppLauncher --esa command_line_params "--,--demo,--demo-seconds=30"'
+```
+
 Mapy ani písničky do repozitáře nepatří. Zatím se nehrají oblouky, články řetězů a změny rychlosti kostek (`njsEvents`).
 
 ## Technika (nic nevymýšlej, převezmi)

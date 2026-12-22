@@ -43,6 +43,7 @@ func _run() -> void:
 	check(labels().size() == 4, "B goes back to the songs")
 	await press("trigger_click", "Fixture Two")
 	await press("ax_button", "Expert")
+	await seconds(0.3)                          # loads in the background
 	check(flow.state == GameFlow.State.PLAYING and flow.level.difficulty == "Expert", "a picked difficulty plays")
 
 	await seconds(0.3)
