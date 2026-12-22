@@ -14,4 +14,4 @@
  "bombNotesData": [{"x": 0, "y": 2}],
  "obstacles": [{"b": 3, "r": 0, "i": 0}],
  "obstaclesData": [{"d": 2, "x": 3, "y": 0, "w": 1, "h": 5}],
- "arcs": [], "arcsData": [], "chains": [], "chainsData": [], "spawnRotations": [], "spawnRotationsData": []}
+ "arcs": [{"hb": 2, "tb": 6, "hr": 0, "tr": 0, "hi": 0, "ti": 1, "ai": 0}], "arcsData": [{"m": 1, "tm": 0.5, "a": 0}], "chains": [], "chainsData": [], "spawnRotations": [], "spawnRotationsData": []}

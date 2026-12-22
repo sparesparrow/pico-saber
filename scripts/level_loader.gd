@@ -4,7 +4,8 @@ class_name LevelLoader
 ## v4 the same lists with their `…Data` side tables) + the song (.ogg/.egg).
 ## Timing: BPM changes (v2 `_events` type 100, v3 `bpmEvents`, v4 audio-data `bpmData` regions) are baked into the
 ## event times; song offset and note jump speed are stored on the Level for the player to use.
-## Only the Standard characteristic is played; arcs and chain links are ignored.
+## Only the Standard characteristic is played; chain links are ignored. Arcs (v2.6 `_sliders`, v3 `sliders`,
+## v4 `arcs`) become Level.arcs; a map without any gets them from Level.add_flow().
 ## A level may also stay the .zip BeatSaver serves: unpack_zips() opens it into ROOT.
 ## Push a level with:  adb push <folder or .zip> /sdcard/Android/data/com.sparesparrow.picosaber/files/levels/
 ## v3/v4 files leave out fields that are 0, so every default below is 0 (cut direction 0 = up).
@@ -165,6 +166,14 @@ static func parse_beatmap(lv: Level, j: Dictionary, audio_data: Dictionary = {})
 			var d := _meta(nd, n)
 			if not d.is_empty():
 				lv.add_note(beat_time(tempo, float(n.get("b", 0))), _lane(d.get("x", 0)), _layer(d.get("y", 0)), clampi(int(d.get("c", 0)), 0, 1), _cut(d.get("d", 0)))
+		var ad: Array = j.get("arcsData", [])
+		for a in j.get("arcs", []):
+			var from := _meta(nd, {"i": a.get("hi", 0)})
+			var to := _meta(nd, {"i": a.get("ti", 0)})
+			var d := _meta(ad, {"i": a.get("ai", 0)})
+			if not (from.is_empty() or to.is_empty() or d.is_empty()):
+				_add_arc(lv, tempo, from.get("c", 0), [a.get("hb", 0), from.get("x", 0), from.get("y", 0), from.get("d", 0), d.get("m", 0)],
+					[a.get("tb", 0), to.get("x", 0), to.get("y", 0), to.get("d", 0), d.get("tm", 0)])
 		var bd: Array = j.get("bombNotesData", [])
 		for n in j.get("bombNotes", []):
 			var d := _meta(bd, n)
@@ -182,6 +191,9 @@ static func parse_beatmap(lv: Level, j: Dictionary, audio_data: Dictionary = {})
 			lv.add_bomb(beat_time(tempo, float(n.get("b", 0))), _lane(n.get("x", 0)), _layer(n.get("y", 0)))
 		for o in j.get("obstacles", []):
 			_add_wall(lv, tempo, float(o.get("b", 0)), float(o.get("d", 0)), int(o.get("x", 0)), int(o.get("w", 1)), int(o.get("y", 0)), int(o.get("h", 5)))
+		for a in j.get("sliders", []):
+			_add_arc(lv, tempo, a.get("c", 0), [a.get("b", 0), a.get("x", 0), a.get("y", 0), a.get("d", 0), a.get("mu", 0)],
+				[a.get("tb", 0), a.get("tx", 0), a.get("ty", 0), a.get("tc", 0), a.get("tmu", 0)])
 	else:                                                   # v2
 		for n in j.get("_notes", []):
 			var t := beat_time(tempo, float(n.get("_time", 0)))
@@ -190,6 +202,10 @@ static func parse_beatmap(lv: Level, j: Dictionary, audio_data: Dictionary = {})
 				lv.add_bomb(t, _lane(n.get("_lineIndex", 0)), _layer(n.get("_lineLayer", 0)))
 			elif kind == 0 or kind == 1:
 				lv.add_note(t, _lane(n.get("_lineIndex", 0)), _layer(n.get("_lineLayer", 0)), kind, _cut(n.get("_cutDirection", 8)))
+		for a in j.get("_sliders", []):                     # v2.6
+			_add_arc(lv, tempo, a.get("_colorType", 0),
+				[a.get("_headTime", 0), a.get("_headLineIndex", 0), a.get("_headLineLayer", 0), a.get("_headCutDirection", 8), a.get("_headControlPointLengthMultiplier", 1)],
+				[a.get("_tailTime", 0), a.get("_tailLineIndex", 0), a.get("_tailLineLayer", 0), a.get("_tailCutDirection", 8), a.get("_tailControlPointLengthMultiplier", 1)])
 		for o in j.get("_obstacles", []):
 			var crouch := int(o.get("_type", 0)) == 1
 			_add_wall(lv, tempo, float(o.get("_time", 0)), float(o.get("_duration", 0)), int(o.get("_lineIndex", 0)),
@@ -258,6 +274,12 @@ static func reaction_time(bpm: float, njs: float, offset: float) -> float:
 static func _add_wall(lv: Level, tempo: Array[Dictionary], beat: float, beats: float, x: int, w: int, y: int, h: int) -> void:
 	var t := beat_time(tempo, beat)
 	lv.add_wall(t, beat_time(tempo, beat + beats) - t, x, maxi(w, 1), y, maxi(h, 1))
+
+
+## `head` and `tail` are [beat, lane, layer, cut direction, how strongly the cut bends the line].
+static func _add_arc(lv: Level, tempo: Array[Dictionary], hand, head: Array, tail: Array) -> void:
+	lv.add_arc(beat_time(tempo, float(head[0])), Vector2i(_lane(head[1]), _layer(head[2])), _cut(head[3]) * clampf(float(head[4]), 0.0, 2.0),
+		beat_time(tempo, float(tail[0])), Vector2i(_lane(tail[1]), _layer(tail[2])), _cut(tail[3]) * clampf(float(tail[4]), 0.0, 2.0), clampi(int(hand), 0, 1))
 
 
 ## v4 side-table entry an object points at with `i`, never empty (an all-zero entry may be written {});

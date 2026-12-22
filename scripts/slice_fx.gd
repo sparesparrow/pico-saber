@@ -6,7 +6,7 @@ extends Node3D
 const HALF_LIFE := 0.9
 const SPARK_POOL := 4
 
-var _halves: Array[Dictionary] = []          # {node, vel, axis, spin, age}
+var _halves: Array[Dictionary] = []          # {node, vel, axis, spin, age, scale}
 var _sparks: Array[CPUParticles3D] = []
 var _next_spark := 0
 
@@ -71,6 +71,7 @@ func slice(cube: MeshInstance3D, normal: Vector3, swing: Vector3, color: Color) 
 			"axis": axis.normalized() if axis.length() > 0.01 else Vector3.RIGHT,
 			"spin": 7.0,
 			"age": 0.0,
+			"scale": half.scale,
 		})
 	sparks(xf.origin, push, color)
 	cube.queue_free()
@@ -96,7 +97,7 @@ func _process(delta: float) -> void:
 		n.rotate(h.axis, h.spin * delta)
 		var left: float = HALF_LIFE - h.age
 		if left < 0.3:
-			n.scale = Vector3.ONE * maxf(left / 0.3, 0.01)
+			n.scale = h.scale * maxf(left / 0.3, 0.01)
 		if left <= 0.0:
 			n.queue_free()
 			_halves.remove_at(i)

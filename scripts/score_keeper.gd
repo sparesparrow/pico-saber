@@ -7,12 +7,12 @@ extends Node
 signal points_scored(points: int, at: Vector3)
 signal combo_broken                       # a combo of 4 or more ended
 
-const ENERGY_START := 0.5
-const ENERGY_HIT := 0.01
-const ENERGY_MISS := 0.12
-const ENERGY_BAD_CUT := 0.1
-const ENERGY_BOMB := 0.15
-const ENERGY_WALL := 0.6       # per second inside a wall
+const ENERGY_START := 0.8      # 20 misses in a row end the level
+const ENERGY_HIT := 0.02       # two hits make up for a miss
+const ENERGY_MISS := 0.04
+const ENERGY_BAD_CUT := 0.03
+const ENERGY_BOMB := 0.08
+const ENERGY_WALL := 0.3       # per second inside a wall
 const RANKS := [[95.0, "S+"], [90.0, "S"], [80.0, "A"], [65.0, "B"], [50.0, "C"]]
 
 var score := 0

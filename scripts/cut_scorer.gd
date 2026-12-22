@@ -13,7 +13,7 @@ const CENTRE_POINTS := 15
 const MAX_POINTS := PRE_POINTS + POST_POINTS + CENTRE_POINTS
 const PRE_FULL := 90.0
 const POST_FULL := 60.0
-const CENTRE_RANGE := 0.25     # metres off-centre that earn nothing
+const CENTRE_RANGE := 0.3      # metres off-centre that earn nothing
 const MIN_TURN := 1.5          # rad/s; slower blade rotation ends the swing
 const POST_WINDOW := 0.35      # seconds the follow-through is measured
 

@@ -77,7 +77,7 @@ func tick(delta: float) -> void:
 	if music:
 		stage.beat(now, music.beat_len(), delta)
 	if state == State.PLAYING:
-		spawner.spawn_until(now + spawner.lead_time())
+		spawner.spawn_until(now + spawner.spawn_time())
 		if autoplay:
 			rig.autoplay(now, spawner)
 		spawner.move(now, rig.camera.global_position.z)

@@ -4,7 +4,8 @@ class_name NoteCube
 ## With assets/notes/note_cube.glb the cube is the model's `body` under the note shader (so SliceFx can still
 ## split it) plus its `arrow` or `dot` part as a glowing child; without it, a box with the mark painted on.
 
-const SIZE := 0.38
+const SIZE := 0.38             # edge of the model
+const SCALE := 1.28            # in play: 0.49 m
 const CUTS := {"down": Vector2(0, -1), "up": Vector2(0, 1), "left": Vector2(-1, 0), "right": Vector2(1, 0)}
 
 static var _mesh: Mesh

@@ -129,8 +129,7 @@ func autoplay(now: float, spawner: NoteSpawner) -> void:
 			sw = {}
 			for c in spawner.cubes:
 				if c.hand == i and c.arrive >= now - 0.05 and (sw.is_empty() or c.arrive < sw.arrive):
-					var p: Vector3 = (c.node as Node3D).position
-					sw = {"arrive": c.arrive, "x": p.x, "y": p.y, "cut": c.cut if c.cut != Vector2.ZERO else Vector2.DOWN}
+					sw = {"arrive": c.arrive, "x": c.at.x, "y": c.at.y, "cut": c.cut if c.cut != Vector2.ZERO else Vector2.DOWN}
 			if sw.is_empty():
 				continue
 			_auto_swing[i] = sw
