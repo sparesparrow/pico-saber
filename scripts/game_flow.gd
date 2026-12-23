@@ -52,6 +52,28 @@ func song_count() -> int:
 	return _songs.size()
 
 
+## Songs without a map in a level root: `<root>/<name>.ogg`, or a folder with an .ogg and no Info.dat.
+## Each plays with a map generated while it plays (difficulty "Live map").
+static func bare_songs(root: String) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not DirAccess.dir_exists_absolute(root):
+		return out
+	var files: Array[String] = []
+	for f in DirAccess.get_files_at(root):
+		files.append(root.path_join(f))
+	for folder in DirAccess.get_directories_at(root):
+		var dir := root.path_join(folder)
+		if LevelLoader.read_info(dir).is_empty():
+			for f in DirAccess.get_files_at(dir):
+				files.append(dir.path_join(f))
+	for path in files:
+		if path.get_extension().to_lower() in ["ogg", "egg"]:
+			out.append({"title": path.get_file().get_basename(), "artist": "live map", "song_path": path,
+				"live": true, "difficulties": [{"name": "Live map"}]})
+	out.sort_custom(func(a, b): return String(a.title).naturalnocasecmp_to(b.title) < 0)
+	return out
+
+
 ## Chart seconds for a song-clock reading: the level's song offset says how far the audio runs ahead of the chart.
 static func chart_time(song_seconds: float, lv: Level) -> float:
 	return song_seconds - (lv.song_offset if lv else 0.0)
@@ -73,7 +95,10 @@ func _end_demo() -> void:
 
 
 func tick(delta: float) -> void:
-	var now: float = chart_time(music.song_time(), level) if music else 0.0
+	var song: float = music.song_time() if music else 0.0
+	var now: float = chart_time(song, level) if music else 0.0
+	if music is SongPlayer and music.is_live():
+		music.advance_live(song)                 # place the notes of a song without a map
 	if music:
 		stage.beat(now, music.beat_len(), delta)
 	if state == State.PLAYING:
@@ -123,6 +148,8 @@ func start_level(lv: Level) -> void:
 	add_child(music)
 	spawner.reset(lv)
 	spawner.run_log.reset()
+	if LevelGenerator.is_live(lv):                # a retry keeps the notes made so far
+		(music as SongPlayer).generate_into(lv, spawner.spawn_time())
 	stage.speed = spawner.speed                # the floor scrolls with the cubes
 	fx.clear()
 	keeper.reset()
@@ -180,7 +207,9 @@ func _open_menu(title: String, body: String, items: Array, back: Callable) -> vo
 ## Ends whatever is playing and lists the songs. Looks for new maps each time, so one copied over
 ## while the game runs shows up.
 func open_songs() -> void:
-	_songs = LevelLoader.find_songs()
+	_songs = LevelLoader.find_songs()           # unpacks new zips before bare songs are looked for
+	for root in LevelLoader.roots():
+		_songs.append_array(bare_songs(root))
 	if music:
 		music.queue_free()
 		music = null
@@ -222,6 +251,9 @@ func _show_difficulties(song: Dictionary, page: int) -> void:
 
 ## Loads on a worker thread: a map full of light effects takes seconds on the headset, which must keep rendering.
 func _start_song(song: Dictionary, difficulty: Dictionary) -> void:
+	if song.get("live", false):               # nothing to load: the map is made while it plays
+		start_level(LevelGenerator.live(song.song_path))
+		return
 	menu.hide_menu()
 	hud.show_title("LOADING", 60.0)
 	var loaded: Array[Level] = [null]

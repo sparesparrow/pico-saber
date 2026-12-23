@@ -10,6 +10,7 @@ const RUN := 14.0
 const NOISE := 0.15             # uniform noise added to every band, every frame
 const GHOSTS_PER_S := 2.0       # off-grid random hits
 const JITTER := 0.004           # s, humanised hit timing
+const PUSH_BUDGET_US := 1000    # no single push() may take longer (desktop; frame is 11-14 ms)
 
 ## instrument: band profile and decay (s)
 const KIT := {
@@ -36,11 +37,15 @@ func check(ok: bool, what: String) -> void:
 
 func _init() -> void:
 	var costs := PackedInt64Array()
-	var estimates := PackedInt64Array()
 	for track in TRACKS:
-		_run(track, costs, estimates)
-	print("BEAT cost per push (incl. estimates): %s" % _stats(costs))
-	print("BEAT cost of one estimate (runs every 0.25 s inside a push): %s" % _stats(estimates))
+		_run(track, costs)
+	print("BEAT cost per push: %s" % _stats(costs))
+	# work per push is bounded; a push over budget can only be the OS preempting the test, so allow
+	# one in a thousand (shared CI runners) and print the max for the record
+	var slow := 0
+	for c in costs:
+		slow += int(c >= PUSH_BUDGET_US)
+	check(slow <= costs.size() / 1000, "%d pushes over %d us" % [slow, PUSH_BUDGET_US])
 	print("BEAT %s" % ("OK" if failures == 0 else "FAIL %d" % failures))
 	quit(1 if failures else 0)
 
@@ -54,7 +59,7 @@ func _stats(us: PackedInt64Array) -> String:
 		float(total) / us.size(), us[us.size() / 2], us[int(us.size() * 0.99)], us[-1], us.size()]
 
 
-func _run(track: Dictionary, costs: PackedInt64Array, estimates: PackedInt64Array) -> void:
+func _run(track: Dictionary, costs: PackedInt64Array) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(track.bpm) * 7919
 	var hits := _schedule(track, rng)
@@ -87,10 +92,6 @@ func _run(track: Dictionary, costs: PackedInt64Array, estimates: PackedInt64Arra
 	var recall := _recall(hits, onsets)
 	print("BEAT %-14s true %5.1f  at %.0f s %6.2f  end %6.2f  conf %.2f  locked from %.2f s  beat grid off by %2.0f ms  onsets %d, accents caught %.0f %%" % [
 		track.name, track.bpm, LOCK_BY, at_lock, det.bpm, det.confidence, locked_at, phase_err * 1000.0, onsets.size(), recall * 100.0])
-	for i in 20:
-		var t0 := Time.get_ticks_usec()
-		det._estimate()
-		estimates.append(Time.get_ticks_usec() - t0)
 	check(absf(at_lock - track.bpm) <= 1.0, "%s: %.2f BPM at %.0f s" % [track.name, at_lock, LOCK_BY])
 	check(locked_at >= 0.0 and locked_at <= LOCK_BY, "%s: not locked within ±1 BPM from %.0f s on" % [track.name, LOCK_BY])
 	check(phase_err <= 0.04, "%s: beat grid off by %.0f ms" % [track.name, phase_err * 1000.0])
