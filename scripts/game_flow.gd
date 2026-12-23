@@ -31,6 +31,8 @@ var _songs: Array[Dictionary] = []
 var _menu_actions: Array[Callable] = []   # what each shown item does
 var _menu_back: Callable
 var _resume_in := 0.0
+var _loading := false
+var _pause_loaded := false               # focus was lost while loading: start the song paused
 var _demo: DemoRun                       # plays the installed maps by itself when asked on the command line
 
 
@@ -237,6 +239,10 @@ func _show_songs(page: int) -> void:
 	var body := "Slice a song, or point at it and pull the trigger"
 	if _songs.is_empty():
 		body = "No maps yet: copy BeatSaver .zip files to\n" + LevelLoader.roots()[-1].trim_prefix("/sdcard/")
+	if not LevelLoader.rejected.is_empty():
+		var path: String = LevelLoader.rejected.keys()[0]
+		var more := LevelLoader.rejected.size() - 1
+		body += "\nSkipped %s: %s%s" % [path.get_file().left(40), LevelLoader.rejected[path].why, " (+%d more)" % more if more else ""]
 	_open_menu("PICO SABER", body, items, back)
 
 
@@ -254,6 +260,8 @@ func _start_song(song: Dictionary, difficulty: Dictionary) -> void:
 	if song.get("live", false):               # nothing to load: the map is made while it plays
 		start_level(LevelGenerator.live(song.song_path))
 		return
+	_loading = true
+	_pause_loaded = false
 	menu.hide_menu()
 	hud.show_title("LOADING", 60.0)
 	var loaded: Array[Level] = [null]
@@ -261,16 +269,23 @@ func _start_song(song: Dictionary, difficulty: Dictionary) -> void:
 	while not WorkerThreadPool.is_task_completed(task):
 		await get_tree().process_frame
 	WorkerThreadPool.wait_for_task_completion(task)
+	_loading = false
 	start_level(loaded[0])
+	if _pause_loaded:
+		pause()
 
 
 func _start_built_in() -> void:
 	start_level(LevelGenerator.procedural(BUILT_IN_BPM))
 
 
-## Freezes the song and offers to go on, start over or pick another one.
+## Freezes the song and offers to go on, start over or pick another one. Also called when the headset
+## loses focus, which can happen while a song loads or in the resume delay: neither may start it unattended.
 func pause() -> void:
-	if state != State.PLAYING or autoplay:
+	if _loading:
+		_pause_loaded = true
+		return
+	if (state != State.PLAYING and _resume_in <= 0.0) or autoplay:
 		return
 	state = State.PAUSED
 	spawner.run_log.save(level)

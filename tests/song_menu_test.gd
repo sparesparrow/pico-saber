@@ -59,9 +59,39 @@ func _run() -> void:
 	var now: float = flow.music.song_time()
 	check(now > held and now < held + 0.8, "from where it stopped (lead-in included): %.2f -> %.2f" % [held, now])
 
+	# The headset comes off in the resume delay, then while a map loads: the song must wait.
+	flow.on_button("by_button", RIGHT)
+	await press("trigger_click", "RESUME")
+	main.rig.focus_lost.emit()
+	check(flow.menu.visible and labels() == ["RESUME", "RESTART", "SONGS"], "focus lost in the resume delay brings the pause menu back")
+	await seconds(GameFlow.RESUME_DELAY + 0.3)
+	check(flow.state == GameFlow.State.PAUSED and flow.music._held, "and the song stays paused")
+	await press("trigger_click", "SONGS")
+	flow._songs = LevelLoader.list_songs("res://tests/fixtures/levels")
+	flow._show_songs(0)
+	await press("trigger_click", "Fixture Two")
+	await press("trigger_click", "Expert")
+	main.rig.focus_lost.emit()
+	await seconds(0.3)
+	check(flow.state == GameFlow.State.PAUSED and flow.music._held and flow.menu.visible, "focus lost while loading: the song starts paused")
+	await press("trigger_click", "RESUME")
+	await seconds(GameFlow.RESUME_DELAY + 0.3)
+	check(flow.state == GameFlow.State.PLAYING, "and RESUME starts it")
+
 	flow.on_button("menu_button", 0)
 	await press("trigger_click", "SONGS")
 	check(flow.state == GameFlow.State.MENU and flow.music == null and flow.spawner.is_empty(), "SONGS ends the song and clears the lane")
+
+	# A zip that cannot be used is named in the song list.
+	var bad := LevelLoader.ROOT.path_join("song_menu_test_bad.zip")
+	FileAccess.open(bad, FileAccess.WRITE).store_string("not a zip")
+	Engine.print_error_messages = false
+	flow.open_songs()
+	Engine.print_error_messages = true
+	check(flow.menu._body.text.contains("song_menu_test_bad.zip"), "a rejected zip is named: " + flow.menu._body.text)
+	DirAccess.remove_absolute(bad)
+	flow.open_songs()
+	check(not flow.menu._body.text.contains("song_menu_test_bad.zip"), "until it is gone")
 
 	# The last note is on the last moment of a short song: the level must still finish.
 	var lv := Level.new()
@@ -92,9 +122,7 @@ func _test_zip() -> void:
 	var songs := LevelLoader.list_songs(ZIPS)
 	check(songs.size() == 1 and songs[0].title == "Fixture Two" and songs[0].difficulties.size() == 2, "a zipped level is listed")
 	check(DirAccess.get_files_at(ZIPS + "/demo").size() == 4, "only map and song files are unpacked")
-	for f in DirAccess.get_files_at(ZIPS + "/demo"):
-		DirAccess.remove_absolute(ZIPS + "/demo/" + f)
-	DirAccess.remove_absolute(ZIPS + "/demo")
+	LevelLoader.remove_level(ZIPS + "/demo")
 	DirAccess.remove_absolute(ZIPS + "/demo.zip")
 	DirAccess.remove_absolute(ZIPS)
 

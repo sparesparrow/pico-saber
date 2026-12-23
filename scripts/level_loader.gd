@@ -21,6 +21,12 @@ const CUT_DIRS := [Vector2(0, 1), Vector2(0, -1), Vector2(-1, 0), Vector2(1, 0),
 const DEFAULT_NJS := {"Easy": 10.0, "Normal": 10.0, "Hard": 10.0, "Expert": 12.0, "ExpertPlus": 16.0}
 const ZIP_TYPES := ["dat", "egg", "ogg"]
 const MAX_HALF_JUMP := 17.999   # metres: the half jump is halved until it fits
+## Unpacking limits. A BeatSaver map is mostly 5-20 MB; an hour of music is about 60-80 MB of Ogg.
+const MAX_FILE_BYTES := 128 * 1024 * 1024
+const MAX_ZIP_BYTES := 256 * 1024 * 1024
+const STAMP := ".zip_stamp"     # in an unpacked level: time and size of the zip it came from
+
+static var rejected := {}       # zip path -> {stamp, why}: not tried again until the zip changes
 
 
 ## Every playable song on this platform, newly added zips included.
@@ -29,36 +35,115 @@ static func find_songs() -> Array[Dictionary]:
 	for root in roots():
 		DirAccess.make_dir_recursive_absolute(root)     # the app must own the folder adb pushes into
 		unpack_zips(root, ROOT)
+	for path in rejected.keys():
+		if not FileAccess.file_exists(path):
+			rejected.erase(path)
 	for root in roots():
 		out.append_array(list_songs(root))
 	return out
 
 
-## Unpacks each <from>/<name>.zip into <to>/<name>/ once; the zip stays where it is.
+## Unpacks each <from>/<name>.zip into <to>/<name>/ once, and again when the zip changes; the zip stays where it is.
 ## Only the map and song files are taken, by bare file name, so no entry can land outside its folder.
+## A zip that is damaged or too big leaves nothing behind but an entry in `rejected`.
 static func unpack_zips(from: String, to: String) -> void:
 	for file in DirAccess.get_files_at(from):
-		if file.get_extension().to_lower() != "zip":
+		if file.get_extension().to_lower() != "zip" or file.begins_with("."):   # "..zip" would name the levels folder itself
 			continue
+		var path := from.path_join(file)
 		var dir := to.path_join(file.get_basename())
-		if DirAccess.dir_exists_absolute(dir):
-			continue
-		var zip := ZIPReader.new()
-		if zip.open(from.path_join(file)) != OK:
-			push_warning("not a readable zip: " + file)
+		var stamp := "%d %d" % [FileAccess.get_modified_time(path), FileAccess.get_size(path)]
+		if _is_unpacked(path, dir, stamp) or rejected.get(path, {}).get("stamp", "") == stamp:
 			continue
 		var part := dir + ".part"                       # renamed when complete, so a crash leaves no half level
+		remove_level(part)
 		DirAccess.make_dir_recursive_absolute(part)
-		var complete := true
-		for entry in zip.get_files():
-			if entry.get_extension().to_lower() in ZIP_TYPES:
-				var f := FileAccess.open(part.path_join(entry.get_file()), FileAccess.WRITE)
-				complete = f != null and f.store_buffer(zip.read_file(entry)) and complete
-		zip.close()
-		if complete:
+		var why := _unpack(path, part)
+		if why == "":
+			var f := FileAccess.open(part.path_join(STAMP), FileAccess.WRITE)
+			if f:
+				f.store_string(stamp)
+				f.close()
+			remove_level(dir)
 			DirAccess.rename_absolute(part, dir)
+			rejected.erase(path)
 		else:
-			push_warning("could not unpack " + file)
+			remove_level(part)
+			rejected[path] = {"stamp": stamp, "why": why}
+			push_warning("%s: %s" % [file, why])
+
+
+## Is `dir` what this zip unpacked to? A folder without a stamp is kept unless the zip is newer.
+static func _is_unpacked(path: String, dir: String, stamp: String) -> bool:
+	if not DirAccess.dir_exists_absolute(dir):
+		return false
+	if FileAccess.file_exists(dir.path_join(STAMP)):
+		return FileAccess.get_file_as_string(dir.path_join(STAMP)) == stamp
+	return FileAccess.get_modified_time(path) <= FileAccess.get_modified_time(dir)
+
+
+## Unpacks the map and song files of one zip; returns what is wrong with it, or "". Sizes are checked
+## before anything is read, because ZIPReader takes each file into memory whole.
+static func _unpack(path: String, part: String) -> String:
+	var zip := ZIPReader.new()
+	if zip.open(path) != OK:
+		return "not a readable zip"
+	var entries := zip.get_files()
+	var sizes := _zip_sizes(path)
+	if sizes.size() != entries.size():
+		return "not a readable zip"
+	var wanted: Array[int] = []
+	var total := 0
+	for i in entries.size():
+		if entries[i].get_extension().to_lower() in ZIP_TYPES:
+			wanted.append(i)
+			total += sizes[i]
+			if sizes[i] > MAX_FILE_BYTES:
+				return "a file in it is over %d MB" % (MAX_FILE_BYTES / 1048576)
+	if total > MAX_ZIP_BYTES:
+		return "over %d MB unpacked" % (MAX_ZIP_BYTES / 1048576)
+	for i in wanted:
+		var data := zip.read_file(entries[i]) if sizes[i] > 0 else PackedByteArray()
+		if data.size() != sizes[i]:                     # read_file gives nothing when the checksum is wrong
+			return "damaged, copy it again"
+		var f := FileAccess.open(part.path_join(entries[i].get_file()), FileAccess.WRITE)
+		if f == null or not f.store_buffer(data):
+			return "could not be saved"
+	return ""
+
+
+## Unpacked size of every entry, in the order of ZIPReader.get_files(), which does not tell sizes.
+## Read from the zip's central directory; empty if there is none.
+static func _zip_sizes(path: String) -> PackedInt64Array:
+	var out := PackedInt64Array()
+	var f := FileAccess.open(path, FileAccess.READ)
+	if f == null:
+		return out
+	f.seek(maxi(f.get_length() - 65557, 0))             # end record: 22 bytes and a comment of up to 65535
+	var tail := f.get_buffer(65557)
+	var end := tail.size() - 22
+	while end >= 0 and tail.decode_u32(end) != 0x06054b50:
+		end -= 1
+	if end < 0:
+		return out
+	f.seek(tail.decode_u32(end + 16))
+	for i in tail.decode_u16(end + 10):
+		var head := f.get_buffer(46)
+		if head.size() < 46 or head.decode_u32(0) != 0x02014b50:
+			return PackedInt64Array()
+		out.append(head.decode_u32(24))
+		f.seek(f.get_position() + head.decode_u16(28) + head.decode_u16(30) + head.decode_u16(32))
+	return out
+
+
+## Deletes a level folder; levels have no folders inside.
+static func remove_level(dir: String) -> void:
+	var d := DirAccess.open(dir) if DirAccess.dir_exists_absolute(dir) else null
+	if d:
+		d.include_hidden = true                         # STAMP
+		for f in d.get_files():
+			d.remove(f)
+		DirAccess.remove_absolute(dir)
 
 
 ## Folders searched for levels on this platform.
