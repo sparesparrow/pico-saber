@@ -4,6 +4,7 @@ extends SceneTree
 ## Each track must read within ±1 BPM by 8 s and stay there; the beat grid must land within 40 ms,
 ## and onsets must catch 90 % of the accented drum hits.
 
+const FrameCosts := preload("res://tests/helpers/frame_costs.gd")
 const BANDS := 4                # sub, low-mid, mid, high
 const LOCK_BY := 8.0
 const RUN := 14.0
@@ -36,30 +37,18 @@ func check(ok: bool, what: String) -> void:
 
 
 func _init() -> void:
-	var costs := PackedInt64Array()
+	var costs := FrameCosts.new()
 	for track in TRACKS:
 		_run(track, costs)
-	print("BEAT cost per push: %s" % _stats(costs))
-	# work per push is bounded; a push over budget can only be the OS preempting the test, so allow
-	# one in a thousand (shared CI runners) and print the max for the record
-	var slow := 0
-	for c in costs:
-		slow += int(c >= PUSH_BUDGET_US)
+	print("BEAT cost per push: %s" % costs.summary())
+	# work per push is bounded; allow one in a thousand for a push preempted in every pass
+	var slow := costs.over(PUSH_BUDGET_US)
 	check(slow <= costs.size() / 1000, "%d pushes over %d us" % [slow, PUSH_BUDGET_US])
 	print("BEAT %s" % ("OK" if failures == 0 else "FAIL %d" % failures))
 	quit(1 if failures else 0)
 
 
-func _stats(us: PackedInt64Array) -> String:
-	us.sort()
-	var total := 0
-	for c in us:
-		total += c
-	return "mean %.0f us, median %d us, p99 %d us, max %d us over %d calls" % [
-		float(total) / us.size(), us[us.size() / 2], us[int(us.size() * 0.99)], us[-1], us.size()]
-
-
-func _run(track: Dictionary, costs: PackedInt64Array) -> void:
+func _run(track: Dictionary, costs: FrameCosts) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(track.bpm) * 7919
 	var hits := _schedule(track, rng)
@@ -71,12 +60,17 @@ func _run(track: Dictionary, costs: PackedInt64Array) -> void:
 	var at_lock := 0.0
 	var phase_err := INF
 	var onsets := PackedFloat32Array()
+	var first := costs.size()
+	var fed: Array[PackedFloat32Array] = []
+	var fed_at := PackedFloat64Array()
 	while t < RUN:
 		_levels_at(t, hits, rng, levels)
+		fed.append(levels.duplicate())
+		fed_at.append(t)
 		var t0 := Time.get_ticks_usec()
 		if det.push(levels, t):
 			onsets.append(t)
-		costs.append(Time.get_ticks_usec() - t0)
+		costs.add(costs.size(), Time.get_ticks_usec() - t0)
 		var on := absf(det.bpm - track.bpm) <= 1.0
 		if on and locked_at < 0.0:
 			locked_at = t
@@ -89,6 +83,12 @@ func _run(track: Dictionary, costs: PackedInt64Array) -> void:
 				var beat: float = 60.0 / track.bpm
 				phase_err = absf(nb - roundf(nb / beat) * beat)
 		t += rng.randf_range(1.0 / 90.0, 1.0 / 72.0)
+	for i in FrameCosts.PASSES - 1:
+		var again := BeatDetector.new()
+		for k in fed.size():
+			var t0 := Time.get_ticks_usec()
+			again.push(fed[k], fed_at[k])
+			costs.add(first + k, Time.get_ticks_usec() - t0)
 	var recall := _recall(hits, onsets)
 	print("BEAT %-14s true %5.1f  at %.0f s %6.2f  end %6.2f  conf %.2f  locked from %.2f s  beat grid off by %2.0f ms  onsets %d, accents caught %.0f %%" % [
 		track.name, track.bpm, LOCK_BY, at_lock, det.bpm, det.confidence, locked_at, phase_err * 1000.0, onsets.size(), recall * 100.0])
