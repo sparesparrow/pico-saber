@@ -65,7 +65,7 @@ static func bare_songs(root: String) -> Array[Dictionary]:
 		files.append(root.path_join(f))
 	for folder in DirAccess.get_directories_at(root):
 		var dir := root.path_join(folder)
-		if LevelLoader.read_info(dir).is_empty():
+		if not folder.ends_with(".part") and LevelLoader.read_info(dir).is_empty():    # .part: a zip half unpacked
 			for f in DirAccess.get_files_at(dir):
 				files.append(dir.path_join(f))
 	for path in files:

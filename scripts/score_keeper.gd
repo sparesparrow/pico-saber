@@ -72,20 +72,25 @@ func miss(cost: float) -> void:
 	_break_combo()
 	misses += 1
 	_count_note()
-	energy = maxf(energy - cost, 0.0)
+	_drain(cost)
 
 
 func bomb() -> void:
 	bomb_hits += 1
 	_break_combo()
-	energy = maxf(energy - ENERGY_BOMB, 0.0)
+	_drain(ENERGY_BOMB)
 
 
 ## Head inside a wall for `delta` seconds; `entering` on the first frame breaks the combo.
 func in_wall(delta: float, entering: bool) -> void:
 	if entering:
 		_break_combo()
-	energy = maxf(energy - ENERGY_WALL * delta, 0.0)
+	_drain(ENERGY_WALL * delta)
+
+
+## Rounding must not leave a sliver of energy: 0.6 - 6 × 0.1 is 3e-17, which cost a seventh miss.
+func _drain(cost: float) -> void:
+	energy = snappedf(maxf(energy - cost, 0.0), 1e-6)
 
 
 func multiplier() -> int:

@@ -184,7 +184,7 @@ static func read_info(dir: String) -> Dictionary:
 	if j.has("_songName"):                                  # v2 / v2.1
 		info.title = str(j.get("_songName", dir.get_file()))
 		info.artist = str(j.get("_songAuthorName", ""))
-		info.bpm = float(j.get("_beatsPerMinute", 120.0))
+		info.bpm = _bpm(j.get("_beatsPerMinute", 120.0))
 		info.song_path = dir.path_join(str(j.get("_songFilename", "song.ogg")))
 		info.song_offset = float(j.get("_songTimeOffset", 0.0))
 		for bset in j.get("_difficultyBeatmapSets", []):
@@ -197,7 +197,7 @@ static func read_info(dir: String) -> Dictionary:
 		var audio: Dictionary = j.get("audio", {})
 		info.title = str(j.song.get("title", dir.get_file()))
 		info.artist = str(j.song.get("author", ""))
-		info.bpm = float(audio.get("bpm", 120.0))
+		info.bpm = _bpm(audio.get("bpm", 120.0))
 		info.song_path = dir.path_join(str(audio.get("songFilename", "song.ogg")))
 		if str(audio.get("audioDataFilename", "")) != "":
 			info.audio_data = dir.path_join(str(audio.audioDataFilename))
@@ -295,6 +295,12 @@ static func parse_beatmap(lv: Level, j: Dictionary, audio_data: Dictionary = {})
 			var crouch := int(o.get("_type", 0)) == 1
 			_add_wall(lv, tempo, float(o.get("_time", 0)), float(o.get("_duration", 0)), int(o.get("_lineIndex", 0)),
 				int(o.get("_width", 1)), 2 if crouch else 0, 3 if crouch else 5)
+
+
+## A tempo of zero would put every note at an infinite time, and the song would never end.
+static func _bpm(value: Variant) -> float:
+	var bpm := float(value)
+	return bpm if bpm > 0.0 else 120.0
 
 
 ## Tempo segments {beat, time, bpm}, sorted by beat. From the difficulty's BPM events (v2 `_events` type 100,
