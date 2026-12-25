@@ -37,7 +37,7 @@ func _run() -> void:
 	var flow: GameFlow = main.flow
 	flow._songs = bare
 	flow._show_songs(0)
-	flow.on_menu_chosen(1)                        # the first song …
+	flow.on_menu_chosen(0)                        # the first song …
 	flow.on_menu_chosen(0)                        # … difficulty "Live map"
 	var lv := flow.level
 	var player := flow.music as SongPlayer
@@ -75,7 +75,7 @@ func _play(flow: GameFlow, player: SongPlayer, until: float) -> int:
 	while now < until:
 		player.advance_live(now)
 		var before := flow.spawner.next_note
-		flow.spawner.spawn_until(GameFlow.chart_time(now, flow.level) + flow.spawner.lead_time())
+		flow.spawner.spawn_until(GameFlow.chart_time(now, flow.level) + flow.spawner.spawn_time())
 		spawned += flow.spawner.next_note - before
 		frame += 1
 		now = -SongPlayer.LEAD_IN + frame / FPS

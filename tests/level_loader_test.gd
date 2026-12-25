@@ -65,6 +65,12 @@ func _init() -> void:
 	near(lv3.reaction_time, 0.8, "ExpertPlus default NJS 16 @150: 25.6>18 -> 2 beats * 0.4 s")
 	near(lv3.song_offset, 0.0, "no offset")
 
+	check(lv3.arcs.size() == 1 and not lv3.arcs[0].added, "v3 arc, none added")
+	near(lv3.arcs[0].time, 0.8, "arc head at beat 2")
+	near(lv3.arcs[0].tail_time, 1.4, "arc tail at beat 4")
+	check(lv3.arcs[0].tail_x == 3 and lv3.arcs[0].tail_y == 2 and lv3.arcs[0].tail_pull.is_equal_approx(Vector2(0, -0.5 * NoteArc.HANDLE)), "arc tail cell and pull")
+	check(lv.arcs.all(func(a): return a.added), "a map without arcs gets added ones")
+
 	# v4: notes point into colorNotesData by index; timing from AudioData bpmData regions
 	# (listed out of order): beats 0..4 over 0..2 s (120 BPM), beats 4..8 over 2..3 s (240 BPM).
 	var four := song(songs, "Fixture Four")
@@ -82,6 +88,8 @@ func _init() -> void:
 	check(lv4.walls.size() == 1 and lv4.walls[0].x == 3 and lv4.walls[0].height == 5, "v4 wall data")
 	near(lv4.walls[0].duration, 0.75, "wall beats 3..5 = 0.5 + 0.25 s")
 	check(lv4.bpm_changes.size() == 2 and is_equal_approx(lv4.bpm_changes[1].bpm, 240.0), "v4 regions as segments")
+	check(lv4.arcs.size() == 1 and lv4.arcs[0].x == 1 and lv4.arcs[0].tail_x == 3 and lv4.arcs[0].hand == 0, "v4 arc through its side tables")
+	near(lv4.arcs[0].tail_time, 2.5, "v4 arc tail at beat 6")
 	near(lv4.length, 3.5, "v4 length")
 	near(lv4.note_jump_speed, 18.0, "v4 NJS")
 	near(lv4.reaction_time, 0.6, "NJS 18 @100 (Info BPM): 43.2, 21.6 > 18 -> 1 beat * 0.6 s")

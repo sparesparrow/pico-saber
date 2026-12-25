@@ -2,15 +2,16 @@ class_name GameFlow
 extends Node
 ## One run, from the song list through countdown and play to the results, and the frame order the
 ## systems run in (tick). It also decides what each judged cube means: score, energy, effects, sound.
-## A/X restarts, B/Y opens the song list. Autoplay (no headset) replays the built-in level forever.
+## Face buttons pause; menus take a slice, or a trigger press on the panel a saber points at. Autoplay (no headset) replays the built-in level forever.
 
-enum State { MENU, PLAYING, RESULTS }
+enum State { MENU, PLAYING, PAUSED, RESULTS }
 
 const SONGS_PER_PAGE := 5
 const BUILT_IN_BPM := 120.0
+const RESUME_DELAY := 1.5       # seconds between RESUME and the song going on
 
 var autoplay := false
-var music: Node                          # BeatSynth or SongPlayer: song_time(), beat_len()
+var music: Node                          # BeatSynth or SongPlayer: song_time(), beat_len(), set_held()
 var level: Level
 var state := State.MENU
 
@@ -27,20 +28,26 @@ var _in_wall := false
 var _countdown := 99
 var _results_t := 0.0
 var _songs: Array[Dictionary] = []
-var _menu_kind := ""
-var _menu_page := 0
-var _menu_song: Dictionary = {}
+var _menu_actions: Array[Callable] = []   # what each shown item does
+var _menu_back: Callable
+var _resume_in := 0.0
+var _loading := false
+var _pause_loaded := false               # focus was lost while loading: start the song paused
+var _demo: DemoRun                       # plays the installed maps by itself when asked on the command line
 
 
-## Finds the custom levels and bare songs and opens the song list, or starts the built-in level.
+## Opens the song list; the desktop demo starts the built-in level.
 func begin() -> void:
-	for root in LevelLoader.roots():
-		_songs.append_array(LevelLoader.list_songs(root))
-		_songs.append_array(bare_songs(root))
-	if autoplay or _songs.is_empty():
-		start_level(LevelGenerator.procedural(BUILT_IN_BPM))
+	_demo = DemoRun.from_args(OS.get_cmdline_user_args())
+	if _demo:
+		_songs = LevelLoader.find_songs()
+		autoplay = true
+		_demo.pick(_songs)
+		_next_demo()
+	elif autoplay:
+		_start_built_in()
 	else:
-		_show_songs(0)
+		open_songs()
 
 
 func song_count() -> int:
@@ -74,6 +81,21 @@ static func chart_time(song_seconds: float, lv: Level) -> float:
 	return song_seconds - (lv.song_offset if lv else 0.0)
 
 
+## The demo's next level; the song list once all were played.
+func _next_demo() -> void:
+	var lv := _demo.next_level()
+	if lv:
+		start_level(lv)
+	else:
+		_end_demo()
+
+
+func _end_demo() -> void:
+	_demo = null
+	autoplay = not rig.xr_active
+	open_songs()
+
+
 func tick(delta: float) -> void:
 	var song: float = music.song_time() if music else 0.0
 	var now: float = chart_time(song, level) if music else 0.0
@@ -82,7 +104,8 @@ func tick(delta: float) -> void:
 	if music:
 		stage.beat(now, music.beat_len(), delta)
 	if state == State.PLAYING:
-		spawner.spawn_until(now + spawner.lead_time())
+		spawner.run_log.frame(delta)
+		spawner.spawn_until(now + spawner.spawn_time())
 		if autoplay:
 			rig.autoplay(now, spawner)
 		spawner.move(now, rig.camera.global_position.z)
@@ -99,12 +122,18 @@ func tick(delta: float) -> void:
 				_finish(false)
 			elif now > level.length + 1.0 and spawner.is_empty():
 				_finish(true)
-		State.MENU, State.RESULTS:
-			menu.handle(rig.segments(), rig.tip_speed, SaberRig.MIN_SWING, delta)
+			elif _demo and _demo.is_over(now, delta):
+				_finish(true)
+		State.MENU, State.PAUSED, State.RESULTS:
+			_run_resume(delta)
+			menu.handle(rig.segments(), rig.tip_speed, delta)
 			if state == State.RESULTS and autoplay:
 				_results_t += delta
-				if _results_t > 5.0:
-					start_level(level)
+				if _results_t > (1.0 if _demo else 5.0):
+					if _demo:
+						_next_demo()
+					else:
+						start_level(level)
 
 
 # Level flow --------------------------------------------------------------
@@ -120,8 +149,9 @@ func start_level(lv: Level) -> void:
 		music = SongPlayer.from_file(lv.song_path, lv.bpm)
 	add_child(music)
 	spawner.reset(lv)
+	spawner.run_log.reset()
 	if LevelGenerator.is_live(lv):                # a retry keeps the notes made so far
-		(music as SongPlayer).generate_into(lv, spawner.lead_time())
+		(music as SongPlayer).generate_into(lv, spawner.spawn_time())
 	stage.speed = spawner.speed                # the floor scrolls with the cubes
 	fx.clear()
 	keeper.reset()
@@ -149,78 +179,161 @@ func _run_countdown(now: float) -> void:
 
 func _finish(cleared: bool) -> void:
 	keeper.flush()
+	spawner.run_log.save(level)
 	if not cleared:
-		music.stream_paused = true              # the world freezes on a fail
+		music.set_held(true)              # the world freezes on a fail
 		for n in spawner.remove_notes():
 			fx.sparks(n.global_position, Vector3.DOWN, Color(1, 0.3, 0.3))
 			n.queue_free()
 	state = State.RESULTS
 	_results_t = 0.0
+	if _demo:
+		_demo.report(level, keeper)
 	hud.set_veil(0.0)
 	var acc := keeper.accuracy()
 	var body := "%s%s\n\nScore %d    Rank %s\nAccuracy %.1f %%    Max combo %d\nNotes %d / %d" % [
 		level.title, "" if level.difficulty == "" else "  ·  " + level.difficulty,
 		keeper.score, ScoreKeeper.rank(acc) if cleared else "–", acc, keeper.max_combo, keeper.hits, level.note_count()]
-	_menu_kind = "results"
-	menu.show_menu("LEVEL CLEARED" if cleared else "LEVEL FAILED", body, ["RETRY", "SONGS"])
+	_open_menu("LEVEL CLEARED" if cleared else "LEVEL FAILED", body, [["RETRY", _restart], ["SONGS", open_songs]], open_songs)
+
+
+# Menus -------------------------------------------------------------------
+## Shows a menu whose items are [label, what picking it does]; `back` is what B/Y does here.
+func _open_menu(title: String, body: String, items: Array, back: Callable) -> void:
+	_menu_actions.assign(items.map(func(it): return it[1]))
+	_menu_back = back
+	hud.show_title("", 0.0)                    # nothing shines through the menu
+	menu.show_menu(title, body, items.map(func(it): return it[0]))
+
+
+## Ends whatever is playing and lists the songs. Looks for new maps each time, so one copied over
+## while the game runs shows up.
+func open_songs() -> void:
+	_songs = LevelLoader.find_songs()           # unpacks new zips before bare songs are looked for
+	for root in LevelLoader.roots():
+		_songs.append_array(bare_songs(root))
+	if music:
+		music.queue_free()
+		music = null
+	level = null
+	spawner.clear()
+	fx.clear()
+	hud.show_panels(false)
+	hud.set_veil(0.0)
+	state = State.MENU
+	_show_songs(0)
 
 
 func _show_songs(page: int) -> void:
-	state = State.MENU
-	hud.show_panels(false)
-	_menu_kind = "songs"
-	_menu_page = page
-	var items: Array = ["Built-in beat · 120 BPM"]
-	var first := page * SONGS_PER_PAGE
-	for i in range(first, mini(first + SONGS_PER_PAGE, _songs.size())):
-		items.append("%s – %s" % [_songs[i].title, _songs[i].artist])
-	if first + SONGS_PER_PAGE < _songs.size():
-		items.append("MORE ▸")
-	elif page > 0:
-		items.append("◂ FIRST PAGE")
-	menu.show_menu("PICO SABER", "Slice a song to play it", items)
+	var items: Array = []
+	for i in range(page * SONGS_PER_PAGE, mini((page + 1) * SONGS_PER_PAGE, _songs.size())):
+		items.append(["%s – %s" % [_songs[i].title, _songs[i].artist], _show_difficulties.bind(_songs[i], page)])
+	var last := (page + 1) * SONGS_PER_PAGE >= _songs.size()
+	if last:
+		items.append(["Built-in beat · %d BPM" % BUILT_IN_BPM, _start_built_in])
+	else:
+		items.append(["MORE ▸", _show_songs.bind(page + 1)])
+	var back := _show_songs.bind(maxi(page - 1, 0))
+	if page > 0:
+		items.append(["◂ BACK", back])
+	var body := "Slice a song, or point at it and pull the trigger"
+	if _songs.is_empty():
+		body = "No maps yet: copy BeatSaver .zip files to\n" + LevelLoader.roots()[-1].trim_prefix("/sdcard/")
+	if not LevelLoader.rejected.is_empty():
+		var path: String = LevelLoader.rejected.keys()[0]
+		var more := LevelLoader.rejected.size() - 1
+		body += "\nSkipped %s: %s%s" % [path.get_file().left(40), LevelLoader.rejected[path].why, " (+%d more)" % more if more else ""]
+	_open_menu("PICO SABER", body, items, back)
+
+
+func _show_difficulties(song: Dictionary, page: int) -> void:
+	var items: Array = []
+	for d in song.difficulties:
+		items.append([String(d.name).replace("Plus", "+"), _start_song.bind(song, d)])
+	var back := _show_songs.bind(page)
+	items.append(["◂ BACK", back])
+	_open_menu(song.title, song.artist, items, back)
+
+
+## Loads on a worker thread: a map full of light effects takes seconds on the headset, which must keep rendering.
+func _start_song(song: Dictionary, difficulty: Dictionary) -> void:
+	if song.get("live", false):               # nothing to load: the map is made while it plays
+		start_level(LevelGenerator.live(song.song_path))
+		return
+	_loading = true
+	_pause_loaded = false
+	menu.hide_menu()
+	hud.show_title("LOADING", 60.0)
+	var loaded: Array[Level] = [null]
+	var task := WorkerThreadPool.add_task(func(): loaded[0] = LevelLoader.load_level(song, difficulty))
+	while not WorkerThreadPool.is_task_completed(task):
+		await get_tree().process_frame
+	WorkerThreadPool.wait_for_task_completion(task)
+	_loading = false
+	start_level(loaded[0])
+	if _pause_loaded:
+		pause()
+
+
+func _start_built_in() -> void:
+	start_level(LevelGenerator.procedural(BUILT_IN_BPM))
+
+
+## Freezes the song and offers to go on, start over or pick another one. Also called when the headset
+## loses focus, which can happen while a song loads or in the resume delay: neither may start it unattended.
+func pause() -> void:
+	if _loading:
+		_pause_loaded = true
+		return
+	if (state != State.PLAYING and _resume_in <= 0.0) or autoplay:
+		return
+	state = State.PAUSED
+	spawner.run_log.save(level)
+	_resume_in = 0.0
+	music.set_held(true)
+	hud.set_veil(0.0)
+	_open_menu("PAUSED", level.title, [["RESUME", resume], ["RESTART", _restart], ["SONGS", open_songs]], resume)
+
+
+## Closes the menu and lets the song go on after RESUME_DELAY, time to raise the sabers.
+func resume() -> void:
+	menu.hide_menu()
+	hud.show_title("READY", RESUME_DELAY)
+	_resume_in = RESUME_DELAY
+
+
+func _run_resume(delta: float) -> void:
+	if _resume_in <= 0.0:
+		return
+	_resume_in -= delta
+	if _resume_in <= 0.0:
+		music.set_held(false)
+		state = State.PLAYING
+
+
+func _restart() -> void:
+	start_level(level)
 
 
 func on_menu_chosen(index: int) -> void:
-	match _menu_kind:
-		"results":
-			if index == 0:
-				start_level(level)
-			elif _songs.is_empty():
-				start_level(LevelGenerator.procedural(BUILT_IN_BPM))
-			else:
-				_show_songs(_menu_page)
-		"songs":
-			var first := _menu_page * SONGS_PER_PAGE
-			var shown := mini(SONGS_PER_PAGE, _songs.size() - first)
-			if index == 0:
-				start_level(LevelGenerator.procedural(BUILT_IN_BPM))
-			elif index <= shown:
-				_menu_song = _songs[first + index - 1]
-				_menu_kind = "difficulty"
-				var items: Array = []
-				for d in _menu_song.difficulties:
-					items.append(d.name)
-				items.append("◂ BACK")
-				menu.show_menu(_menu_song.title, _menu_song.artist, items)
-			else:
-				_show_songs(_menu_page + 1 if first + SONGS_PER_PAGE < _songs.size() else 0)
-		"difficulty":
-			if index < _menu_song.difficulties.size() and _menu_song.get("live", false):
-				start_level(LevelGenerator.live(_menu_song.song_path))
-			elif index < _menu_song.difficulties.size():
-				start_level(LevelLoader.load_level(_menu_song, _menu_song.difficulties[index]))
-			else:
-				_show_songs(_menu_page)
+	_menu_actions[index].call()
 
 
-func on_button(name: String) -> void:
-	if name == "ax_button" and level:
-		start_level(level)
-	elif name == "by_button" and not _songs.is_empty():
-		if music:
-			music.stream_paused = true
-		_show_songs(0)
+## Playing: any face button pauses. In a menu: trigger or A/X picks what that saber points at, B/Y goes back.
+func on_button(name: String, hand: int) -> void:
+	if _demo:
+		_end_demo()                             # somebody wants to play
+		return
+	var back := name in ["by_button", "menu_button"]
+	if state == State.PLAYING:
+		if back or name == "ax_button":
+			pause()
+	elif not menu.visible:
+		return                                  # the resume delay
+	elif back:
+		_menu_back.call()
+	elif name in ["ax_button", "trigger_click"]:
+		menu.pick(rig.blades[hand].segment())
 
 
 # What a judged cube means -------------------------------------------------

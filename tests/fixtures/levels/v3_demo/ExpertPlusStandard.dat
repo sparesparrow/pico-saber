@@ -6,4 +6,4 @@
  ],
  "bombNotes": [{"b": 2.5, "x": 0, "y": 2}],
  "obstacles": [{"b": 4, "x": 3, "y": 0, "d": 1, "w": 1, "h": 5}],
- "sliders": [], "burstSliders": []}
+ "sliders": [{"b": 2, "c": 0, "x": 1, "y": 0, "d": 6, "mu": 1, "tb": 4, "tx": 3, "ty": 2, "tc": 1, "tmu": 0.5, "m": 0}], "burstSliders": []}
