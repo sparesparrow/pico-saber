@@ -7,7 +7,10 @@ const RATE := 44100.0
 const BASS_NOTES := [55.0, 55.0, 65.41, 49.0]  # A1 A1 C2 G1, one per bar
 
 var bpm := 120.0
-var _gen := AudioStreamGenerator.new()
+## One generator for every BeatSynth, never freed: its playback holds a bare pointer to it, and the
+## audio thread mixes that playback once more after the player is freed. A freed generator gave it a
+## garbage sample rate and a mix loop that never ended, so the game froze.
+static var _gen := AudioStreamGenerator.new()
 var _pb: AudioStreamGeneratorPlayback
 var _written := 0
 var _wall_start := 0
