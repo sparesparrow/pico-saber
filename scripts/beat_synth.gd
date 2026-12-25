@@ -7,10 +7,10 @@ const RATE := 44100.0
 const BASS_NOTES := [55.0, 55.0, 65.41, 49.0]  # A1 A1 C2 G1, one per bar
 
 var bpm := 120.0
-## One generator for every BeatSynth, never freed: its playback holds a bare pointer to it, and the
-## audio thread mixes that playback once more after the player is freed. A freed generator gave it a
-## garbage sample rate and a mix loop that never ended, so the game froze.
-static var _gen := AudioStreamGenerator.new()
+## One generator for every BeatSynth, kept past the end of the audio thread: its playback holds a bare
+## pointer to it, and that thread mixes the playback once more after the player is freed. A freed
+## generator gave it a garbage sample rate and a mix loop that never ended, so the game froze.
+static var _gen := _new_generator()
 var _pb: AudioStreamGeneratorPlayback
 var _written := 0
 var _wall_start := 0
@@ -45,6 +45,14 @@ func beat_len() -> float:
 ## Seconds since the music started, as heard by the player: smooth, never backwards, held while paused (SongClock).
 func song_time() -> float:
 	return _clock.update(_audio_time(), Time.get_ticks_usec(), stream_paused)
+
+
+## Godot clears static variables while the audio thread still runs, so quitting could freeze too. The
+## AudioServer is deleted only after that thread has ended, and its metadata with it.
+static func _new_generator() -> AudioStreamGenerator:
+	var generator := AudioStreamGenerator.new()
+	AudioServer.set_meta(&"beat_synth_generator", generator)
+	return generator
 
 
 func _audio_time() -> float:
