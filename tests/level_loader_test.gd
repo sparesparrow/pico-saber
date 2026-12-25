@@ -97,6 +97,15 @@ func _init() -> void:
 	var built_in := LevelGenerator.procedural(120.0)
 	check(built_in.bpm_changes.is_empty() and built_in.reaction_time == 0.0, "built-in level keeps the timing defaults")
 
+	var broken := "user://loader_test_zero_bpm"
+	DirAccess.make_dir_recursive_absolute(broken)
+	var info := FileAccess.open(broken.path_join("Info.dat"), FileAccess.WRITE)
+	info.store_string('{"_songName": "Zero", "_beatsPerMinute": 0}')
+	info.close()
+	check(LevelLoader.read_info(broken).get("bpm") == 120.0, "a tempo of 0 falls back to 120, or the song never ends")
+	DirAccess.remove_absolute(broken.path_join("Info.dat"))
+	DirAccess.remove_absolute(broken)
+
 	var gen := LevelGenerator.procedural(120.0)
 	check(gen.note_count() > 80 and gen.walls.size() >= 2, "built-in level has notes and walls")
 	check(gen.notes.any(func(n): return n.kind == "bomb"), "built-in level has bombs")
